@@ -1,0 +1,98 @@
+[project]
+name = "bot-dofus-3"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Thomas Rumas", email = "thomas@rumas.fr" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "pyautogui>=0.9.54",
+    "pygetwindow>=0.0.9",
+    "pytesseract>=0.3.13",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.3,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.168.0",
+    "pytest>=9.1.1",
+    "ruff>=0.16.7",
+    "ty>=0.0.81",
+]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+src = ["src"]
+
+[tool.ruff.lint]
+select = [
+    # pycodestyle
+    "E",
+    "W",
+
+    # Pyflakes
+    "F",
+
+    # isort
+    "I",
+
+    # pyupgrade
+    "UP",
+
+    # flake8-bugbear
+    "B",
+
+    # flake8-simplify
+    "SIM",
+
+    # flake8-comprehensions
+    "C4",
+
+    # Ruff-specific rules
+    "RUF",
+
+    # flake8-pie
+    "PIE",
+
+    # flake8-raise
+    "RSE",
+
+    # flake8-return
+    "RET",
+
+    # flake8-annotations
+    "ANN",
+]
+
+ignore = [
+    # Let the formatter handle line length.
+    "E501",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = [
+    "ANN",
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+
+[tool.ty.rules]
+# Start strict, but don't make gradual adoption painful.
+unresolved-import = "error"
+unresolved-reference = "error"
+invalid-argument-type = "error"
+invalid-assignment = "error"
+invalid-return-type = "error"
+call-non-callable = "error"
+not-iterable = "error"
+possibly-missing-attribute = "error"
+possibly-missing-import = "error"

@@ -1,0 +1,58 @@
+{
+  "name": "Farmer loop",
+  "start": {
+    "map": {
+      "x": 6,
+      "y": -29
+    }
+  },
+  "path": [
+    {
+      "map": {
+        "x": 6,
+        "y": -28
+      },
+      "direction": "south"
+    },
+    {
+      "map": {
+        "x": 6,
+        "y": -27
+      },
+      "direction": "south"
+    },
+    {
+      "map": {
+        "x": 5,
+        "y": -27
+      },
+      "direction": "west"
+    },
+    {
+      "map": {
+        "x": 5,
+        "y": -28
+      },
+      "direction": "north"
+    },
+    {
+      "map": {
+        "x": 5,
+        "y": -29
+      },
+      "direction": "north"
+    },
+    {
+      "map": {
+        "x": 6,
+        "y": -29
+      },
+      "direction": "east"
+    }
+  ],
+  "occurrences": 2,
+  "delay_seconds": [
+    3,
+    10
+  ]
+}
