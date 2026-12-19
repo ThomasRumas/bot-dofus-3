@@ -8,9 +8,11 @@ authors = [
 ]
 requires-python = ">=3.14"
 dependencies = [
+    "numpy>=2.5.5",
     "pyautogui>=0.9.54",
     "pygetwindow>=0.0.9",
     "pytesseract>=0.3.13",
+    "scipy>=1.18.1",
 ]
 
 [build-system]

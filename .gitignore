@@ -17,8 +17,9 @@ wheels/
 
 .codegraph
 
-# Generated map data (produced by tools/map-extractor from the local client)
-data/
+# Generated map data (produced by tools/map-extractor from the local client).
+# Anchored to the repo root so docs/data/ (the documentation) is still tracked.
+/data/
 
 # .NET build artifacts (tools/map-extractor)
 tools/map-extractor/bin/

@@ -1,0 +1,15 @@
+# keep the build context small and never bake local data into the image
+.git
+.codegraph
+.pytest_cache
+.ruff_cache
+.venv
+__pycache__
+*.pyc
+data/
+examples/
+docs/
+tools/*/bin
+tools/*/obj
+column
+.DS_Store

@@ -57,6 +57,27 @@ Clone the repo, then install the dependencies:
 uv sync
 ```
 
+## Building the harvest database
+
+The bot needs a database of which resource sits on which map cell. The client does not ship
+that join, so it is reconstructed locally. The whole data job runs in **Docker** (it needs the
+.NET client extractor); results are written to a folder on your machine, never into the image.
+
+```bash
+# <dofus-folder> is the install that contains Content/ (or DofusContent/Content)
+./docker/run-data-job.sh "/path/to/your/dofus-folder" ./data
+```
+
+That builds the image and runs three idempotent steps into `./data`:
+
+1. **extract** the client database (`map_resources.sqlite`),
+2. **fetch** the dofus-maps cache (`dofus_maps_harvest.json`, `dofus_maps_resources.json`),
+3. **build** the gfx → resource mapping (`gfx_mapping` + `map_resource` tables, report CSV).
+
+The same steps run locally with `uv` if you prefer (see
+`docs/data/harvest-resources.md` §6 for the details and the mermaid flow). The bot itself still
+runs locally with `uv run python -m bot_dofus_3.cli`.
+
 ## Usage
 
 Start the bot:

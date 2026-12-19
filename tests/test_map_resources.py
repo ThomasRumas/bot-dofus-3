@@ -291,3 +291,83 @@ def test_page_download_csv_is_accepted(tmp_path: Path) -> None:
     assert apply_gfx_overrides(path, labels) == 1
     info = ResourceDatabase(path).get_resource(1)
     assert info is not None and info.item_id == 200 and info.verified
+
+
+# --- statistical group mapping (gfx_mapping) + runtime cell overrides ---
+
+
+def make_mapping_db(path: Path) -> None:
+    """maps 10/11 at (9,6); gfx 650 is a group {303, 473}, gfx 660 a single resource."""
+    with sqlite3.connect(path) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE maps (map_id INTEGER PRIMARY KEY, world_map INTEGER, pos_x INTEGER, pos_y INTEGER, sub_area_id INTEGER);
+            CREATE TABLE interactions (map_id INTEGER, world_id INTEGER, cell_id INTEGER, interactive_id INTEGER, gfx_id INTEGER);
+            CREATE TABLE resources (item_id INTEGER PRIMARY KEY, name_en TEXT, name_fr TEXT);
+            CREATE TABLE gfx_mapping (gfx_id INTEGER, item_id INTEGER, confidence TEXT, score REAL, map_votes INTEGER, PRIMARY KEY (gfx_id, item_id));
+            """
+        )
+        conn.executemany("INSERT INTO maps VALUES (?, ?, ?, ?, ?)", [(10, 1, 9, 6, 1)])
+        conn.executemany(
+            "INSERT INTO interactions VALUES (?, ?, ?, ?, ?)",
+            [(10, 1, 0, 1, 650), (10, 1, 42, 2, 660)],
+        )
+        conn.executemany(
+            "INSERT INTO resources VALUES (?, ?, ?)",
+            [(303, "Ash Wood", "Bois de Frêne"), (473, "Chestnut Wood", "Bois de Châtaignier"),
+             (400, "Barley", "Orge")],
+        )
+        conn.executemany(
+            "INSERT INTO gfx_mapping VALUES (?, ?, ?, ?, ?)",
+            [(650, 303, "HIGH", 0.6, 23), (650, 473, "HIGH", 0.6, 23), (660, 400, "HIGH", 0.9, 15)],
+        )
+
+
+def test_get_candidates_returns_the_whole_group(tmp_path: Path) -> None:
+    path = tmp_path / "m.sqlite"
+    make_mapping_db(path)
+    db = ResourceDatabase(path)
+    group = db.get_candidates(650)
+    assert [c.item_id for c in group] == [303, 473]
+    assert all(not c.verified for c in group)
+    assert db.get_candidates(660) and db.get_candidates(660)[0].item_id == 400
+
+
+def test_get_resource_prefers_gfx_mapping_over_nothing(tmp_path: Path) -> None:
+    path = tmp_path / "m.sqlite"
+    make_mapping_db(path)
+    info = ResourceDatabase(path).get_resource(650)
+    assert info is not None and info.item_id == 303  # first candidate of the group
+
+
+def test_gfx_override_beats_the_group(tmp_path: Path) -> None:
+    path = tmp_path / "m.sqlite"
+    make_mapping_db(path)
+    with sqlite3.connect(path) as conn:
+        conn.execute("CREATE TABLE gfx_overrides (gfx_id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL)")
+        conn.execute("INSERT INTO gfx_overrides VALUES (650, 473)")
+    info = ResourceDatabase(path).get_resource(650)
+    assert info is not None and info.item_id == 473 and info.verified
+
+
+def test_record_cell_resource_wins_in_summary(tmp_path: Path) -> None:
+    path = tmp_path / "m.sqlite"
+    make_mapping_db(path)
+    db = ResourceDatabase(path)
+    # cell 0 (gfx 650, group {303,473}) is confirmed in game to be chestnut
+    db.record_cell_resource(10, 0, 650, 473, source="runtime")
+    summary = db.get_resource_summary(9, 6, world_map=1)
+    by_item = {s.item_id: s.cells for s in summary}
+    assert by_item[473] == (0,)  # the confirmed cell
+    assert by_item[400] == (42,)  # the single-resource cell
+    assert next(s for s in summary if s.item_id == 473).verified
+
+
+def test_cell_override_is_idempotent(tmp_path: Path) -> None:
+    path = tmp_path / "m.sqlite"
+    make_mapping_db(path)
+    db = ResourceDatabase(path)
+    db.record_cell_resource(10, 0, 650, 473)
+    db.record_cell_resource(10, 0, 650, 303)  # re-record replaces
+    summary = db.get_resource_summary(9, 6, world_map=1)
+    assert next(s for s in summary if s.cells == (0,)).item_id == 303
