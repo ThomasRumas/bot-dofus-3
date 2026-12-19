@@ -19,7 +19,7 @@ game `3.8.x`); the extraction reproduces the reference numbers of the
 
 The extractor dumps **the whole game reference data** we ship ourselves: one table per data
 class of the client (`Content/Data/*.asset.bundle`), the localized strings, and the interactive
-elements of every map. The whole data job runs in Docker (section 7) and writes its results to a
+elements of every map. The whole data job runs in Docker (section 6) and writes its results to a
 volume on your machine; the bot then reads them locally with `uv`. For the bot's harvest question
 the answer is a chain:
 
@@ -60,7 +60,7 @@ cell-by-cell by the bot in game, and cross-checked against dofus-maps.com.
 ## 2. Extract our own database
 
 `tools/map-extractor` (C#, .NET 8, AssetsTools.NET 3.0.5 + Microsoft.Data.Sqlite) writes one
-SQLite file, `data/map_resources.sqlite` (gitignored, ~350 MB):
+SQLite file, `data/map_resources.sqlite` (gitignored, ~430 MB):
 
 ```bash
 export DOTNET_ROOT="$HOME/.dotnet" && export PATH="$HOME/.dotnet:$PATH"
@@ -109,6 +109,9 @@ erDiagram
     item ||--o{ i18n : "name_id = id"
     interactions ||--o{ gfx_overrides : "gfx_id"
     interactions |o--o| gfx_resources : "gfx_id"
+    interactions |o--o{ gfx_mapping : "gfx_id (candidate group)"
+    interactions |o--o{ map_resource : "map_id + cell_id"
+    interactions |o--o{ cell_overrides : "map_id + cell_id (runtime truth)"
 
     maps {
         INTEGER map_id "view over map_information"
@@ -126,6 +129,26 @@ erDiagram
         INTEGER item_id
         INTEGER sub_area_id
         INTEGER count "expected nodes per sub-area"
+    }
+    gfx_mapping {
+        INTEGER gfx_id
+        INTEGER item_id "one row per resource in the group"
+        TEXT confidence "HIGH/MEDIUM/LOW/UNMATCHED"
+        REAL score
+    }
+    map_resource {
+        INTEGER map_id
+        INTEGER cell_id
+        INTEGER gfx_id
+        INTEGER item_id
+        TEXT confidence
+    }
+    cell_overrides {
+        INTEGER map_id
+        INTEGER cell_id
+        INTEGER gfx_id
+        INTEGER item_id "confirmed in game"
+        TEXT source
     }
 ```
 
@@ -145,7 +168,7 @@ Verified against the local client and the reference release:
 | --- | --- | --- |
 | Map-bundle `interactiveId` | 435,674 – 542,197 (19,253 distinct) | a per-instance id |
 | `interactive.id` | 1 – 502 (471 entries, `id` + `name_id` only) | **does not join** to `interactiveId` |
-| `gfx_id` distinct on maps | 223 (206 – 10,041) | one graphic = one resource, mostly |
+| `gfx_id` distinct on maps | 223 (206 – 10,041) | a graphic can span **several** resources (group mode, below) |
 | `collectable` root | 150 entries, `gfx_id` always 0 | no join there either |
 | Interactive element fields | `position, rotation, scale, color, gfx_id, display_behaviour, cell_id, play_animation, player_guild_customisable, requires_server_update, min/max_delay, is_staging_target, background, display_order, interactive_id` | **no type/collectable field** |
 
@@ -171,13 +194,20 @@ the group), then `gfx_resources`, and reports `verified=True` for a hand/runtime
 `get_candidates(gfx_id)` returns the whole candidate group for ambiguous graphics. Fishing spots
 are a known exception: three spot graphics shared by several fish of the same level band.
 
-`build_gfx_worklist`/`apply_gfx_overrides` and `build_gfx_resources` are the only steps after
-extraction, both idempotent:
+The steps after extraction are all idempotent. The primary pipeline is what the Docker job runs
+(section 6); locally with `uv`:
+
+```bash
+uv run python scripts/fetch_dofus_maps.py        # dofus-maps cache (harvest + resources)
+uv run python scripts/build_gfx_mapping.py       # gfx_mapping + map_resource + report CSV
+```
+
+The old hand-label flow still works as a refinement of the ambiguous graphics:
 
 ```bash
 uv run python - <<'PY'
 from bot_dofus_3.services.map_resources import build_gfx_resources, build_gfx_worklist, apply_gfx_overrides
-build_gfx_resources("data/map_resources.sqlite")                 # candidates
+build_gfx_resources("data/map_resources.sqlite")                 # fallback candidates
 build_gfx_worklist("data/map_resources.sqlite", "data/gfx_worklist.csv")
 # edit data/gfx_worklist.csv, then:
 apply_gfx_overrides("data/map_resources.sqlite", "data/gfx_worklist.csv")
