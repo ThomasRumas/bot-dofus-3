@@ -16,3 +16,10 @@ wheels/
 .agents/spec.md
 
 .codegraph
+
+# Generated map data (produced by tools/map-extractor from the local client)
+data/
+
+# .NET build artifacts (tools/map-extractor)
+tools/map-extractor/bin/
+tools/map-extractor/obj/
