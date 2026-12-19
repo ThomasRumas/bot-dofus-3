@@ -121,7 +121,11 @@ class HarvestRunner:
         return verdict
 
     def _save_debug(self, image: Image.Image, halo: Halo) -> None:
-        """Write the hovered tooltip box (or the whole frame) to ``debug_dir``."""
+        """Write the hovered tooltip box and the halo region to ``debug_dir``.
+
+        The region crop is centred on the click point ``(halo.x, halo.y)`` so the
+        sprite can be compared against where the bot actually clicks.
+        """
         directory = Path(self._config.debug_dir or ".")
         directory.mkdir(parents=True, exist_ok=True)
         box = find_tooltip_box(image, near=(halo.x, halo.y))
@@ -134,6 +138,21 @@ class HarvestRunner:
             path = directory / f"halo_{halo.x}_{halo.y}_full.png"
         crop.save(path)
         self._log(f"saved debug {path}")
+
+        # Region crop centred on the click point, to inspect sprite vs click spot.
+        radius = 90
+        width, height = image.size
+        region = image.crop(
+            (
+                max(0, halo.x - radius),
+                max(0, halo.y - radius),
+                min(width, halo.x + radius),
+                min(height, halo.y + radius),
+            )
+        )
+        region_path = directory / f"halo_{halo.x}_{halo.y}_region.png"
+        region.save(region_path)
+        self._log(f"saved debug {region_path}")
 
     def run(self) -> dict[str, int]:
         """Scan, harvest the first available resource per round, repeat.
