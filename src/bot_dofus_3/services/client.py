@@ -72,3 +72,35 @@ class DofusClient:
         if self._logger is not None:
             self._logger.log(f"MOVE {direction.name} -> {','.join(combo)}")
         pyautogui.hotkey(*combo)
+
+    def key_down(self, key: str) -> None:
+        """Hold a key down, sent to the foreground application.
+
+        Used for hold-to-reveal keys such as ``y`` (interactive halos), which
+        stay visible only while the key is pressed. Does NOT focus the window;
+        keys go to whatever is focused.
+        """
+        if self._logger is not None:
+            self._logger.log(f"KEY_DOWN {key}")
+        pyautogui.keyDown(key)
+
+    def key_up(self, key: str) -> None:
+        """Release a key held by :meth:`key_down`."""
+        if self._logger is not None:
+            self._logger.log(f"KEY_UP {key}")
+        pyautogui.keyUp(key)
+
+    def hover(self, x: int, y: int) -> tuple[int, int]:
+        """Move the mouse to the window-relative point ``(x, y)``.
+
+        Resolves the window via the injected finder, converts to absolute screen
+        coordinates through :meth:`Window.to_screen`, and issues
+        ``pyautogui.moveTo``. Returns the absolute coords. Raises
+        :class:`DofusWindowNotFound` when the finder cannot locate the window.
+        """
+        window = self._window_finder(title_contains=self._title_contains)
+        screen_x, screen_y = window.to_screen(x, y)
+        if self._logger is not None:
+            self._logger.log(f"HOVER window=({x},{y}) screen=({screen_x},{screen_y})")
+        pyautogui.moveTo(screen_x, screen_y)
+        return (screen_x, screen_y)
