@@ -12,17 +12,15 @@ This is an early-stage research project. What works today:
 
 - **Interaction.** Moving the character (cardinal directions), clicking on the screen, and
   bringing the Dofus window into focus.
-- **A farming loop.** Play a starting map by hand, then let the bot replay a configured path
-  of moves a number of times, with random delays between actions.
+- **Vision.** Halo detection (the `Y` overlay), tooltip OCR, and combat detection
+  (red/blue positioning cells).
+- **Harvest.** A one-map loop that sticks to one resource, sweeps every cell that can
+  hold it **once** (session-only memory — a visited cell is never revisited), harvests
+  the available ones, then moves on to the next resource of the map, and fixes the
+  resource database as it goes. A fight pauses the bot until you resume.
+- **Isometric grid mapper.** Resolution-independent `cell_id` <-> window pixels.
 
-What is **not** done yet — the core of the study:
-
-- **Vision.** Reading what is on screen (pixels, regions, OCR) on our own.
-- **Harvest-resource detection.** Recognising the resources to collect and deciding when /
-  where to harvest.
-
-Right now the bot only *interacts*; the eyes (vision + detection) are the next big piece of
-work.
+What is **not** done yet: multi-map routing is config-driven only (no autonomous navigation).
 
 ## How it works
 
@@ -36,6 +34,13 @@ The code is split into small, testable services under `src/bot_dofus_3/services/
 | `focus` | Brings Dofus to the foreground (macOS via AppleScript). |
 | `logger` | Timestamped log lines to stdout or a file. |
 | `farm` | The config-driven farming loop. |
+| `grid` | Resolution-independent isometric `cell_id` <-> pixel mapper. |
+| `combat` | Detects an in-progress fight (red/blue positioning cells). |
+| `halo` | Detects the white interactive halos (the `Y` overlay). |
+| `ocr` | Tooltip isolation, OCR and name normalisation. |
+| `harvest` | The one-map harvest loop / resource sweep. |
+| `map_resources` | The harvested map resource database (gfx/cell -> resource). |
+| `gfx_resolution` | Global gfx -> resource resolution: observations, candidates, statused mappings, conflicts. |
 
 `cli.py` wires everything together and exposes the entry point.
 
@@ -72,7 +77,12 @@ That builds the image and runs three idempotent steps into `./data`:
 
 1. **extract** the client database (`map_resources.sqlite`),
 2. **fetch** the dofus-maps cache (`dofus_maps_harvest.json`, `dofus_maps_resources.json`),
-3. **build** the gfx → resource mapping (`gfx_mapping` + `map_resource` tables, report CSV).
+3. **resolve** the global gfx → resource mapping (`gfx_observations`, `gfx_resource_candidates`,
+   `gfx_resource_mapping`, `gfx_mapping_conflicts` tables + report CSVs): every map comparison
+   contributes evidence to one global knowledge base, and each association gets a status
+   (CONFIRMED / PROBABLE / AMBIGUOUS / EXCEPTION / CANDIDATE / UNKNOWN) with confidence.
+   Superseded guess tables (`gfx_resources`, `cell_noise`, `dofus_guess`, `gfx_mapping`,
+   `map_resource`) are dropped; raw data is never touched.
 
 The same steps run locally with `uv` if you prefer (see
 `docs/data/harvest-resources.md` §6 for the details and the mermaid flow). The bot itself still
@@ -94,6 +104,29 @@ Then follow the on-screen instructions:
 
 The path, direction order, occurrence count and delays are read from a JSON config (see
 `examples/farm_example.json`).
+
+## Harvesting a map
+
+Position your character on the target map, then run the harvest loop:
+
+```bash
+uv run python -m bot_dofus_3.harvest_cli --x 6 --y -29
+```
+
+Options:
+
+- `--debug` — save each hovered tooltip crop to `data/debug`.
+- `--resource ITEM_ID` — sweep only that resource: visits every cell the DB lists for it
+  (any resolution status — weak associations included, since you asked for it), starting
+  from the first cell (deterministic completeness check).
+- `--show-map` — print the map's collectible cells with their resource, resolution status and
+  confidence, then exit (debug inspection, no harvesting). Resources Dofus Maps does not list
+  for this map are hidden (unless the bot confirmed them in game): the map's composition
+  follows the reference.
+
+When a fight appears (red/blue cells) the bot pauses and waits for you to press **Enter**.
+
+See `docs/harvest-loop.md` for the full flow diagram.
 
 ## Development
 

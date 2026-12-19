@@ -54,16 +54,18 @@ def find_tooltip_box(
     arr = np.asarray(image.convert("RGB"), dtype=np.uint8)
     dark = arr.max(axis=2) < dark_threshold
     labels, count = ndimage.label(dark, structure=_EIGHT)
+    # Component sizes and bounding boxes in single passes. The previous
+    # ``np.nonzero(labels == label)`` rescanned the whole frame per component
+    # (O(components x pixels), ~8s on a busy game frame with ~2000 dark regions).
+    sizes = np.bincount(labels.ravel(), minlength=count + 1)
+    boxes = ndimage.find_objects(labels)  # boxes[label - 1]
     candidates: list[tuple[int, int, int, int, int]] = []
-    for label in range(1, count + 1):
-        ys, xs = np.nonzero(labels == label)
-        if len(xs) < min_area:
-            continue
-        x0, x1, y0, y1 = int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max())
-        region = arr[y0 : y1 + 1, x0 : x1 + 1]
+    for label in np.nonzero(sizes[1:] >= min_area)[0] + 1:
+        sy, sx = boxes[label - 1]
+        region = arr[sy, sx]
         white = int((region.max(axis=2) > 200).sum())
         if white >= min_white:
-            candidates.append((x0, y0, x1, y1, white))
+            candidates.append((sx.start, sy.start, sx.stop - 1, sy.stop - 1, white))
     if not candidates:
         return None
     if near is not None:
@@ -85,6 +87,10 @@ def ocr_tooltip(
     ``near`` is the hover point: the tooltip is the text box closest to it, so
     distant UI panels are not mistaken for it. Returns ``""`` when no tooltip
     box is found (nothing to hover, or the modal is not on screen).
+
+    The fringe around the dark box is trimmed and the upscale is NEAREST:
+    LANCZOS blurs the small button line ("Faucher" / "Epuisé") enough for
+    Tesseract to hallucinate it, which made depleted nodes look available.
     """
     box = find_tooltip_box(image, near=near)
     if box is None:
@@ -92,8 +98,10 @@ def ocr_tooltip(
     x0, y0, x1, y1 = box
     crop = image.crop((max(0, x0 - 4), max(0, y0 - 4), x1 + 5, y1 + 5))
     inverted = ImageOps.invert(crop.convert("RGB"))
-    enlarged = inverted.resize((crop.width * 3, crop.height * 3), Image.Resampling.LANCZOS)
-    return pytesseract.image_to_string(enlarged, lang=lang, config="--psm 6")
+    w, h = inverted.size
+    tight = inverted.crop((3, 3, w - 3, h - 3)) if w > 6 and h > 6 else inverted
+    enlarged = tight.resize((tight.width * 4, tight.height * 4), Image.Resampling.NEAREST)
+    return pytesseract.image_to_string(enlarged, lang=lang, config="--psm 6 --oem 1")
 
 
 def normalize_name(text: str) -> str:

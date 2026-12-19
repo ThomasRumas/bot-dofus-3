@@ -28,16 +28,15 @@ flowchart TB
     subgraph prep["Docker data-prep job (docker/run-data-job.sh) — results on a volume, not in the image"]
         EX["map-extractor (.NET): client bundles"] --> DB["map_resources.sqlite"]
         FE["fetch_dofus_maps.py"] --> CACHE["dofus_maps_harvest.json + resources.json"]
-        DB --> CORR["build_gfx_mapping.py: sub-area correlation, group mode, dofus-maps validation"]
-        CACHE --> CORR
-        CORR --> GM["gfx_mapping: gfx_id → candidate group + confidence"]
+        DB --> RES["build_gfx_mapping.py: observations → candidates → resolution"]
+        CACHE --> RES
+        RES --> GM["gfx_observations + gfx_resource_candidates + gfx_resource_mapping + gfx_mapping_conflicts"]
     end
     subgraph bot["ResourceDatabase (runs locally with uv)"]
         direction LR
         CO["cell_overrides — runtime OCR confirmations"] --> RESOLVE
         GO["gfx_overrides — hand labels"] --> RESOLVE
         GM --> RESOLVE
-        OLD["gfx_resources — matcher fallback"] --> RESOLVE
         RESOLVE --> SUM["get_resource_summary(x, y): resource + cells"]
     end
 ```
@@ -46,14 +45,15 @@ flowchart TB
 | --- | --- |
 | Which maps exist, at which world coordinate | `map_information` (view `maps`) |
 | Which cells carry a harvestable node | `interactions` (`cell_id`) |
-| **Which resource** is on that cell | `cell_overrides` (runtime) → `gfx_overrides` (hand) → `gfx_mapping` (statistical group) → `gfx_resources` (matcher) |
+| **Which resource** is on that cell | `cell_overrides` (runtime) → `gfx_overrides` (hand) → `gfx_resource_mapping` (resolved global mapping, status + confidence) |
 | Its name in French/English | `resources` view over `item` + `i18n` |
 
 There is **no direct join in the client** between an interactive element and the resource it
 represents (section 4): the server sends the resource type at runtime. One graphic can also cover
-**several** resources (a tree graphic spans Frêne/Châtaignier/Noyer), so the association is a
-*candidate group*, not a single item — resolved by statistical correlation (section 4), confirmed
-cell-by-cell by the bot in game, and cross-checked against dofus-maps.com.
+**several** resources (a tree graphic spans Frêne/Châtaignier/Noyer), so the association stays
+ambiguous until evidence says otherwise — every map comparison contributes to one **global**
+resolution (section 4), confirmed cell-by-cell by the bot in game, and cross-checked against
+dofus-maps.com.
 
 ---
 
@@ -108,10 +108,8 @@ erDiagram
     sub_area ||--o{ sub_area_harvestables : "rowid"
     item ||--o{ i18n : "name_id = id"
     interactions ||--o{ gfx_overrides : "gfx_id"
-    interactions |o--o| gfx_resources : "gfx_id"
-    interactions |o--o{ gfx_mapping : "gfx_id (candidate group)"
-    interactions |o--o{ map_resource : "map_id + cell_id"
     interactions |o--o{ cell_overrides : "map_id + cell_id (runtime truth)"
+    interactions |o--o{ gfx_observations : "gfx_id (evidence, all sources)"
 
     maps {
         INTEGER map_id "view over map_information"
@@ -130,18 +128,38 @@ erDiagram
         INTEGER sub_area_id
         INTEGER count "expected nodes per sub-area"
     }
-    gfx_mapping {
-        INTEGER gfx_id
-        INTEGER item_id "one row per resource in the group"
-        TEXT confidence "HIGH/MEDIUM/LOW/UNMATCHED"
-        REAL score
-    }
-    map_resource {
+    gfx_observations {
+        TEXT source "runtime / hand / dofus_maps / client_subarea"
+        TEXT coord "world:x:y, or '*' for aggregate evidence"
         INTEGER map_id
         INTEGER cell_id
         INTEGER gfx_id
         INTEGER item_id
-        TEXT confidence
+        TEXT method "runtime_ocr / hand_label / hungarian_counts / distribution"
+        INTEGER exact "1 = exact cell-level, 0 = inferred or aggregate"
+        INTEGER sub_area_id
+    }
+    gfx_resource_candidates {
+        INTEGER gfx_id
+        INTEGER item_id
+        INTEGER obs_count
+        INTEGER maps "distinct coordinates supporting"
+        INTEGER subzones "distinct sub-areas (runtime)"
+        INTEGER verified_count "exact runtime/hand observations"
+        REAL share "observation share within the gfx"
+    }
+    gfx_resource_mapping {
+        INTEGER gfx_id
+        INTEGER item_id
+        TEXT status "CONFIRMED/PROBABLE/AMBIGUOUS/EXCEPTION/CANDIDATE/UNKNOWN"
+        REAL confidence
+        TEXT updated_at
+    }
+    gfx_mapping_conflicts {
+        INTEGER map_id
+        INTEGER gfx_id
+        INTEGER item_id
+        TEXT reason "runtime_disagreement / dofus_runtime_mismatch / runtime_disagrees / disagrees_mapping / count_mismatch"
     }
     cell_overrides {
         INTEGER map_id
@@ -154,7 +172,7 @@ erDiagram
 
 `resources` = the items listed by `sub_area_harvestables`, named through `i18n`; 254 rows.
 `resource_subarea_counts` = `item_resources_by_subarea` flattened (4,078 rows), the *expected*
-per-sub-area distribution used by the matcher. `SubAreaData.harvestables` records presence
+per-sub-area distribution used by the correlation evidence. `SubAreaData.harvestables` records presence
 only, and its sub-area set is identical to `resourcesBySubarea`'s (verified: 0 mismatches), so
 one table carries both.
 
@@ -172,42 +190,61 @@ Verified against the local client and the reference release:
 | `collectable` root | 150 entries, `gfx_id` always 0 | no join there either |
 | Interactive element fields | `position, rotation, scale, color, gfx_id, display_behaviour, cell_id, play_animation, player_guild_customisable, requires_server_update, min/max_delay, is_staging_target, background, display_order, interactive_id` | **no type/collectable field** |
 
-So `gfx_id → item_id` must be produced by us. Three sources, in priority order:
+So `gfx_id → item_id` must be produced by us. The resolver (`services/gfx_resolution.py`)
+collects evidence from three sources, in strength order, and aggregates it **globally** — a gfx
+is one graphical asset reused across maps, so every map comparison reinforces, challenges or
+refines the same global knowledge base:
 
-- **Runtime / hand confirmations (authoritative).** `cell_overrides(map_id, cell_id, gfx_id,
+- **Runtime / hand confirmations (authoritative, exact).** `cell_overrides(map_id, cell_id, gfx_id,
   item_id, source)` — what the bot saw in game (OCR of the harvest tooltip), written by
   `ResourceDatabase.record_cell_resource`. `gfx_overrides(gfx_id, item_id)` — hand labels from
   the worklist CSV (`apply_gfx_overrides`). A confirmation for a specific cell outranks every
-  gfx-level guess.
-- **Statistical group mapping (`gfx_mapping`, the new primary source).**
-  `scripts/build_gfx_mapping.py` correlates each graphic's per-sub-area node counts against each
-  resource's expected counts (Jaccard + Pearson + Spearman + cosine), then assigns a **group** of
-  resources per graphic — because one graphic covers several (gfx 650 = 1,519 nodes ≈ Frêne 635 +
-  Châtaignier 501 + Noyer 415). Confidence is HIGH when the per-map counts align with the cached
-  dofus-maps composition, MEDIUM/LOW otherwise; graphics that match nothing are UNMATCHED
-  (decorations). Results: 59 HIGH, 15 MEDIUM, 31 LOW, 118 UNMATCHED; 57 graphics are groups.
-- **Distribution matcher (fallback).** The old single-resource Jaccard matcher in
-  `build_gfx_resources` → `gfx_resources`, kept only as a last resort.
+  gfx-level association.
+- **Dofus Maps per-map inference (map-level, inferred).** For every coordinate present in both
+  datasets, the deduplicated graphic counts are matched against the dofus-maps resource counts
+  with the Hungarian algorithm; only pairs whose counts match exactly become observations.
+  Dungeon rooms share the entrance coordinate, so observations merge across the `map_id`s of a
+  coordinate. No cell identity is claimed — this is aggregate evidence, kept separate from exact
+  matches.
+- **Client sub-area correlation (aggregate).** Each graphic's per-sub-area node counts are
+  correlated against each resource's expected counts (Jaccard + Pearson + Spearman + cosine);
+  the best-ranked resource per graphic becomes one observation.
 
-`ResourceDatabase.get_resource` prefers `gfx_overrides`, then `gfx_mapping` (first candidate of
-the group), then `gfx_resources`, and reports `verified=True` for a hand/runtime label.
-`get_candidates(gfx_id)` returns the whole candidate group for ambiguous graphics. Fishing spots
-are a known exception: three spot graphics shared by several fish of the same level band.
+Aggregation (`gfx_resource_candidates`) counts observations, **distinct maps**, distinct
+sub-areas and exact verifications per (gfx, item) candidate — distinct maps/subareas weigh above
+raw counts, because repeated observations from the same map are correlated. The resolver then
+assigns a status per gfx:
+
+| Status | Meaning |
+| --- | --- |
+| CONFIRMED | exact runtime/hand evidence, not contradicted elsewhere |
+| PROBABLE | ≥ 3 distinct supporting maps with a clear margin over the runner-up |
+| EXCEPTION | two resources each strongly supported on the same graphic (shared graphic) |
+| AMBIGUOUS | close call between candidates, or exact evidence contradicted by strong map evidence |
+| CANDIDATE | thin support only (e.g. correlation alone) |
+| UNKNOWN | no evidence at all |
+
+Confidence is the evidence share of the winning candidate (1.0 for CONFIRMED); it represents
+evidence quality, not observation quantity. Every contradiction is recorded in
+`gfx_mapping_conflicts` (runtime disagreement, Dofus-Maps contradiction, count mismatches)
+rather than silently resolved. Raw data is never deleted; observations are a deterministic
+snapshot, so reprocessing the same dataset is idempotent and a previously confirmed mapping is
+reconsidered when new evidence appears. Fishing spots are a known exception: three spot graphics
+shared by several fish of the same level band.
 
 The steps after extraction are all idempotent. The primary pipeline is what the Docker job runs
 (section 6); locally with `uv`:
 
 ```bash
 uv run python scripts/fetch_dofus_maps.py        # dofus-maps cache (harvest + resources)
-uv run python scripts/build_gfx_mapping.py       # gfx_mapping + map_resource + report CSV
+uv run python scripts/build_gfx_mapping.py       # observations + candidates + mapping + conflicts + report CSVs
 ```
 
-The old hand-label flow still works as a refinement of the ambiguous graphics:
+The hand-label flow still works as a refinement of the ambiguous graphics:
 
 ```bash
 uv run python - <<'PY'
-from bot_dofus_3.services.map_resources import build_gfx_resources, build_gfx_worklist, apply_gfx_overrides
-build_gfx_resources("data/map_resources.sqlite")                 # fallback candidates
+from bot_dofus_3.services.map_resources import build_gfx_worklist, apply_gfx_overrides
 build_gfx_worklist("data/map_resources.sqlite", "data/gfx_worklist.csv")
 # edit data/gfx_worklist.csv, then:
 apply_gfx_overrides("data/map_resources.sqlite", "data/gfx_worklist.csv")
@@ -229,7 +266,7 @@ uv run python tools/sprite-export/build_page.py data/map_resources.sqlite data/s
 ```
 
 `data/sprites/index.html` lists every gfx id with its sprite (or "no png"), its node and
-sub-area counts, the matcher's guess + that item's icon, and a field to type the resource
+sub-area counts, the resolved mapping's best candidate + that item's icon, and a field to type the resource
 (id or name, type-ahead). "Download labels.csv" gives a `gfx_id,item_id` file that
 :func:`apply_gfx_overrides` loads directly; "keep my labels" holds the entries in the browser
 between reloads.
@@ -248,8 +285,10 @@ between reloads.
 | Call | Answers |
 | --- | --- |
 | `get_map_resources(x, y, world_map=)` | every interactive cell of map `(x,y)` → `ResourceCell(map_id, cell_id, gfx_id)` |
-| `get_resource(gfx_id)` | the best single `ResourceInfo(item_id, name_en, name_fr, match_score, verified)` |
-| `get_candidates(gfx_id)` | the whole candidate group for an ambiguous graphic (best first) |
+| `get_resource(gfx_id)` | the resolved `ResourceInfo(item_id, name_en, name_fr, match_score, verified, status, confidence)` |
+| `get_candidates(gfx_id)` | every aggregated candidate for a gfx, best evidence first |
+| `mapping_of(gfx_id)` | `(item_id, status, confidence)` of the resolved mapping, or None |
+| `resolved_resource(map_id, cell_id, gfx_id)` | the resource the bot may target: runtime-confirmed, else PROBABLE/CONFIRMED |
 | `get_resource_summary(x, y, world_map=)` | the harvest answer per map: `ResourceSummary(item_id, name_fr, cells=(0, 4, …), verified)` — a cell's runtime confirmation wins over the gfx-level guess |
 | `record_cell_resource(map_id, cell_id, gfx_id, item_id, source)` | store what the bot confirmed in game into `cell_overrides` (idempotent) |
 | `count_at(x, y)` | how many interactive elements the map holds |
@@ -257,7 +296,7 @@ between reloads.
 `(x, y)` is not unique (instance/dungeon maps share coordinates, many at `(0, 0)`), hence the
 optional `world_map` and the `map_id` in the results.
 
-The bot's harvest loop: arrive at a map → `get_resource_summary` (composition + candidate groups)
+The bot's harvest loop: arrive at a map → `get_resource_summary` (composition + resolved statuses)
 → a quick visual check narrows the group (tree vs ore) → target the node and OCR the harvest
 tooltip → `record_cell_resource` writes the confirmed resource. The database self-fills as it
 plays; every ambiguous cell resolves the first time it is harvested.
@@ -282,7 +321,7 @@ The entrypoint runs three idempotent steps into `$DATA_DIR` (default `/data`):
 | --- | --- | --- |
 | 1. extract the client database | `map-extractor` (.NET, pre-built in the image) | `map_resources.sqlite` |
 | 2. fetch the dofus-maps cache | `scripts/fetch_dofus_maps.py` | `dofus_maps_harvest.json`, `dofus_maps_resources.json` |
-| 3. build the mapping | `scripts/build_gfx_mapping.py` | `gfx_mapping` + `map_resource` tables, `gfx_mapping_report.csv` |
+| 3. resolve the mapping | `scripts/build_gfx_mapping.py` | `gfx_observations` / `gfx_resource_candidates` / `gfx_resource_mapping` / `gfx_mapping_conflicts` tables, `gfx_resolution_report.csv` + `gfx_resolution_conflicts.csv` |
 
 `DOFUS_CONTENT` (the client `Content` dir) and `DATA_DIR` are env vars; the entrypoint auto-detects
 `/dofus/Content` or `/dofus/DofusContent/Content` when `DOFUS_CONTENT` is unset. Re-run
@@ -305,6 +344,7 @@ The entrypoint runs three idempotent steps into `$DATA_DIR` (default `/data`):
 - `farm_cells` is kept only to show why it is not the harvest signal; it can be dropped once
   nothing reads it.
 - **Per-cell species for shared graphics is runtime-only.** No offline source (client, dofus-maps)
-  says which species sits on a shared-graphic cell; the server decides. `gfx_mapping` gives the
-  candidate group, and `cell_overrides` fills the exact answer as the bot harvests. dofus-maps is
-  kept for routing/planning (per-map composition) and as a validator, not as ground truth.
+  says which species sits on a shared-graphic cell; the server decides. `gfx_resolution` keeps the
+  candidate evidence and the shared-graphic ambiguity explicit (EXCEPTION/AMBIGUOUS), and
+  `cell_overrides` fills the exact answer as the bot harvests. dofus-maps is kept for
+  routing/planning (per-map composition) and as evidence, not as per-cell ground truth.

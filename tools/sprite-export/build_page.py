@@ -56,7 +56,7 @@ def main() -> None:
                g.item_id, r.name_fr
         FROM interactions i
         JOIN map_information m ON m.id = i.map_id
-        LEFT JOIN gfx_resources g USING (gfx_id)
+        LEFT JOIN gfx_resource_mapping g USING (gfx_id)
         LEFT JOIN resources r ON r.item_id = g.item_id
         GROUP BY i.gfx_id ORDER BY nodes DESC
         """

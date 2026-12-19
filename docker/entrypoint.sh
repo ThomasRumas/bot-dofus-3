@@ -2,7 +2,9 @@
 # Runs the full data-prep pipeline against a mounted Dofus 3 client install:
 #   1. extract the client database        -> $DATA_DIR/map_resources.sqlite
 #   2. fetch the dofus-maps cache         -> $DATA_DIR/dofus_maps_*.json
-#   3. build the gfx -> resource mapping  -> $DATA_DIR/gfx_mapping_report.csv
+#   3. build the gfx -> resource mapping  -> $DATA_DIR/gfx_resolution_report.csv
+#      (global evidence-based resolution: observations, candidates, statused mappings,
+#      conflicts; superseded guess tables are dropped)
 #
 # Env:
 #   DOFUS_CONTENT  path (inside the container) to the client "Content" folder.
@@ -44,6 +46,6 @@ echo "== [3/3] building the gfx -> resource mapping =="
 "$PY" scripts/build_gfx_mapping.py \
     "$DATA_DIR/map_resources.sqlite" \
     "$DATA_DIR/dofus_maps_harvest.json" \
-    "$DATA_DIR/gfx_mapping_report.csv"
+    "$DATA_DIR/gfx_resolution_report.csv"
 
 echo "Done. Results are in: $DATA_DIR"

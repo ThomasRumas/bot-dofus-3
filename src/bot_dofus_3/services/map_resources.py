@@ -4,18 +4,18 @@ Reads the sqlite produced by ``tools/map-extractor`` (extracted from a local Dof
 client) and answers, for a Dofus map coordinate ``(x, y)``, which cells carry
 interactive (harvestable) elements and which resource each cell holds.
 
-The client ships no gfxId -> resource join, so the mapping is built three ways, in
-priority order:
+The client ships no gfxId -> resource join, so the mapping is built in priority order:
 
-1. ``gfx_overrides`` / ``cell_overrides`` — hand or runtime confirmations (authoritative).
-2. ``gfx_mapping`` — the statistical group mapping from :mod:`gfx_mapping` (a graphic can
-   cover several resources, so this is a *candidate group*, not a single item).
-3. ``gfx_resources`` — the old single-resource distribution matcher (fallback).
+1. ``cell_overrides`` / ``gfx_overrides`` — runtime (OCR in game) or hand confirmations
+   (authoritative, exact).
+2. ``gfx_resource_mapping`` — the resolved global mapping from :mod:`gfx_resolution`
+   (status + confidence: CONFIRMED / PROBABLE / AMBIGUOUS / EXCEPTION / CANDIDATE).
 
-:meth:`ResourceDatabase.get_resource` resolves a gfxId to its best resource;
-:meth:`ResourceDatabase.get_candidates` returns the whole candidate group for ambiguous
-graphics; :meth:`ResourceDatabase.record_cell_resource` writes what the bot confirmed in
-game (OCR of the harvest tooltip) back into ``cell_overrides``.
+:meth:`ResourceDatabase.get_resource` resolves a gfxId to its best resource with its
+status; :meth:`ResourceDatabase.resolved_resource` returns the resource the bot may
+target on a cell (runtime-confirmed, or a PROBABLE/CONFIRMED mapping);
+:meth:`ResourceDatabase.record_cell_resource` writes what the bot confirmed in game
+back into ``cell_overrides``.
 
 Note: ``(x, y)`` is not globally unique in ``MapInformationData`` (instance/dungeon maps
 share coordinates, e.g. many at ``(0, 0)``). Results therefore carry ``map_id`` so the
@@ -25,10 +25,13 @@ caller can disambiguate.
 from __future__ import annotations
 
 import csv
+import re
 import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+
+from bot_dofus_3.services.ocr import normalize_name
 
 __all__ = [
     "ResourceCell",
@@ -36,9 +39,7 @@ __all__ = [
     "ResourceInfo",
     "ResourceSummary",
     "apply_gfx_overrides",
-    "build_gfx_resources",
     "build_gfx_worklist",
-    "match_gfx_to_resources",
 ]
 
 
@@ -53,13 +54,15 @@ class ResourceCell:
 
 @dataclass(frozen=True)
 class ResourceInfo:
-    """The resource a gfxId resolves to: localized names + distribution-match score."""
+    """The resource a gfxId resolves to: localized names + resolution status."""
 
     item_id: int
     name_en: str | None
     name_fr: str | None
     match_score: float
-    verified: bool = False  # hand-labelled (gfx_overrides), not guessed by the matcher
+    verified: bool = False  # hand/runtime-labelled, not guessed by the resolver
+    status: str = ""  # CONFIRMED / PROBABLE / AMBIGUOUS / EXCEPTION / CANDIDATE / UNKNOWN
+    confidence: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -79,30 +82,6 @@ def _count_jaccard(a: Mapping[int, int], b: Mapping[int, int]) -> float:
     inter = sum(min(a.get(k, 0), b.get(k, 0)) for k in keys)
     union = sum(max(a.get(k, 0), b.get(k, 0)) for k in keys)
     return inter / union if union else 0.0
-
-
-def match_gfx_to_resources(
-    observed: Mapping[int, Mapping[int, int]],
-    expected: Mapping[int, Mapping[int, int]],
-) -> dict[int, tuple[int, float]]:
-    """Match each gfxId to the harvestable resource whose sub-area distribution fits best.
-
-    ``observed`` maps gfxId -> {subAreaId: interactiveCount} (interactions joined to maps).
-    ``expected`` maps itemId -> {subAreaId: nodeCount} (ItemData.resourcesBySubarea).
-    Returns {gfxId: (itemId, score)} keeping the best-scoring resource per gfxId.
-    """
-    result: dict[int, tuple[int, float]] = {}
-    for gfx, obs in observed.items():
-        best_item: int | None = None
-        best_score = 0.0
-        for item, exp in expected.items():
-            score = _count_jaccard(obs, exp)
-            if score > best_score:
-                best_score = score
-                best_item = item
-        if best_item is not None:
-            result[gfx] = (best_item, best_score)
-    return result
 
 
 def _observed_distributions(db_path: str | Path) -> dict[int, dict[int, int]]:
@@ -131,28 +110,6 @@ def _expected_distributions(db_path: str | Path) -> dict[int, dict[int, int]]:
     for item, sub, cnt in rows:
         expected.setdefault(int(item), {})[int(sub)] = int(cnt)
     return expected
-
-
-def build_gfx_resources(db_path: str | Path) -> int:
-    """Compute gfxId -> resource distribution matching and store it in ``gfx_resources``.
-
-    Run once after extraction (idempotent: rebuilds the table). Returns the number of
-    gfxIds matched.
-    """
-    observed = _observed_distributions(db_path)
-    expected = _expected_distributions(db_path)
-    matches = match_gfx_to_resources(observed, expected)
-    with sqlite3.connect(db_path) as conn:
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS gfx_resources "
-            "(gfx_id INTEGER PRIMARY KEY, item_id INTEGER, match_score REAL)"
-        )
-        conn.execute("DELETE FROM gfx_resources")
-        conn.executemany(
-            "INSERT INTO gfx_resources VALUES (?, ?, ?)",
-            [(gfx, item, score) for gfx, (item, score) in matches.items()],
-        )
-    return len(matches)
 
 
 def build_gfx_worklist(db_path: str | Path, out_path: str | Path) -> int:
@@ -267,12 +224,12 @@ class ResourceDatabase:
     ) -> list[ResourceSummary]:
         """The harvestable resources of map ``(x, y)``, grouped by resource with their cells.
 
-        Cells whose gfxId has no known resource are left out (see :meth:`get_resource`).
+        Cells whose gfxId has no resolved resource are left out.
         """
         cells_by_resource: dict[tuple[int, bool], list[int]] = {}
         names: dict[int, tuple[str | None, str | None]] = {}
         for cell in self.get_map_resources(x, y, world_map=world_map):
-            # a runtime/hand confirmation for this exact cell wins over the gfx-level guess
+            # a runtime/hand confirmation for this exact cell wins over the gfx mapping
             override = self._cell_override(cell.map_id, cell.cell_id)
             if override is not None:
                 item_id, verified = override
@@ -280,11 +237,13 @@ class ResourceDatabase:
                     names[item_id] = self._resource_names(item_id)
                 cells_by_resource.setdefault((item_id, verified), []).append(cell.cell_id)
                 continue
-            info = self.get_resource(cell.gfx_id) if cell.gfx_id is not None else None
-            if info is None:
+            resolved = self.mapping_of(cell.gfx_id)
+            if resolved is None:
                 continue
-            cells_by_resource.setdefault((info.item_id, info.verified), []).append(cell.cell_id)
-            names[info.item_id] = (info.name_en, info.name_fr)
+            item_id = resolved[0]
+            cells_by_resource.setdefault((item_id, False), []).append(cell.cell_id)
+            if item_id not in names:
+                names[item_id] = self._resource_names(item_id)
         return [
             ResourceSummary(
                 item_id=item,
@@ -296,58 +255,72 @@ class ResourceDatabase:
             for (item, verified), cells in cells_by_resource.items()
         ]
 
+    def mapping_of(self, gfx_id: int | None) -> tuple[int, str, float] | None:
+        """The resolved mapping for a gfx: ``(item_id, status, confidence)`` or None."""
+        if gfx_id is None:
+            return None
+        try:
+            with sqlite3.connect(self._db_path) as conn:
+                row = conn.execute(
+                    "SELECT item_id, status, confidence FROM gfx_resource_mapping WHERE gfx_id = ?",
+                    (gfx_id,),
+                ).fetchone()
+        except sqlite3.OperationalError:
+            return None  # table not built yet
+        if row is None or row[0] is None:
+            return None
+        return (int(row[0]), str(row[1]), float(row[2]))
+
+    def resolved_resource(self, map_id: int, cell_id: int, gfx_id: int | None) -> int | None:
+        """The resource the bot may target on this cell: runtime-confirmed, else a
+        PROBABLE/CONFIRMED gfx mapping. None when the association is not trustworthy
+        enough to harvest automatically."""
+        override = self._cell_override(map_id, cell_id)
+        if override is not None:
+            return override[0]
+        resolved = self.mapping_of(gfx_id)
+        if resolved is not None and resolved[1] in ("PROBABLE", "CONFIRMED"):
+            return resolved[0]
+        return None
+
     def get_resource(self, gfx_id: int | None) -> ResourceInfo | None:
         """Resolve a gfxId to its harvestable resource, or None when unknown.
 
-        Priority: a hand label in ``gfx_overrides`` wins; then the statistical group in
-        ``gfx_mapping`` (first candidate of the group); then the old matcher's guess in
-        ``gfx_resources``. All tables are optional, so None is returned before they are
-        built. Use :meth:`get_candidates` to see the whole group of an ambiguous graphic.
+        Priority: a hand label in ``gfx_overrides`` wins; then the resolved mapping
+        (any status). The table is optional, so None is returned before it is built.
         """
         if gfx_id is None:
             return None
-        queries = (
-            (
-                "SELECT o.item_id, 1.0, r.name_en, r.name_fr FROM gfx_overrides o "
-                "LEFT JOIN resources r ON r.item_id = o.item_id WHERE o.gfx_id = ?",
-                True,
-            ),
-            (
-                "SELECT g.item_id, g.score, r.name_en, r.name_fr FROM gfx_mapping g "
-                "LEFT JOIN resources r ON r.item_id = g.item_id WHERE g.gfx_id = ? "
-                "ORDER BY g.item_id LIMIT 1",
-                False,
-            ),
-            (
-                "SELECT g.item_id, g.match_score, r.name_en, r.name_fr "
-                "FROM gfx_resources g LEFT JOIN resources r ON r.item_id = g.item_id "
-                "WHERE g.gfx_id = ?",
-                False,
-            ),
-        )
-        for sql, verified in queries:
-            try:
-                with sqlite3.connect(self._db_path) as conn:
-                    row = conn.execute(sql, (gfx_id,)).fetchone()
-            except sqlite3.OperationalError:
-                continue  # table not built yet
-            if row is None:
-                continue
+        try:
+            with sqlite3.connect(self._db_path) as conn:
+                row = conn.execute(
+                    "SELECT o.item_id, r.name_en, r.name_fr FROM gfx_overrides o "
+                    "LEFT JOIN resources r ON r.item_id = o.item_id WHERE o.gfx_id = ?",
+                    (gfx_id,),
+                ).fetchone()
+        except sqlite3.OperationalError:
+            row = None
+        if row is not None:
             return ResourceInfo(
-                item_id=int(row[0]),
-                match_score=float(row[1]),
-                name_en=row[2],
-                name_fr=row[3],
-                verified=verified,
+                item_id=int(row[0]), name_en=row[1], name_fr=row[2],
+                match_score=1.0, verified=True, status="CONFIRMED", confidence=1.0,
             )
-        return None
+        resolved = self.mapping_of(gfx_id)
+        if resolved is None:
+            return None
+        item_id, status, confidence = resolved
+        name_en, name_fr = self._resource_names(item_id)
+        return ResourceInfo(
+            item_id=item_id, name_en=name_en, name_fr=name_fr,
+            match_score=confidence, verified=False, status=status, confidence=confidence,
+        )
 
     def get_candidates(self, gfx_id: int | None) -> list[ResourceInfo]:
-        """Every resource a gfxId could be, best first — the candidate group.
+        """Every resource a gfxId could be, best evidence first.
 
         A hand label collapses to a single verified candidate; otherwise the
-        ``gfx_mapping`` group (or the lone matcher guess) is returned. Empty when the
-        graphic has no known resource.
+        aggregated candidates from :mod:`gfx_resolution` are returned. Empty when
+        the graphic has no known resource.
         """
         if gfx_id is None:
             return []
@@ -363,43 +336,29 @@ class ResourceDatabase:
         if row is not None:
             return [
                 ResourceInfo(
-                    item_id=int(row[0]), name_en=row[1], name_fr=row[2], match_score=1.0, verified=True
+                    item_id=int(row[0]), name_en=row[1], name_fr=row[2],
+                    match_score=1.0, verified=True, status="CONFIRMED", confidence=1.0,
                 )
             ]
         try:
             with sqlite3.connect(self._db_path) as conn:
                 rows = conn.execute(
-                    "SELECT g.item_id, g.score, r.name_en, r.name_fr FROM gfx_mapping g "
-                    "LEFT JOIN resources r ON r.item_id = g.item_id WHERE g.gfx_id = ? "
-                    "ORDER BY g.item_id",
-                    (gfx_id,),
+                    "SELECT c.item_id, c.share, r.name_en, r.name_fr "
+                    "FROM gfx_resource_candidates c "
+                    "LEFT JOIN resources r ON r.item_id = c.item_id "
+                    "WHERE c.gfx_id = ? "
+                    "ORDER BY (? * c.verified_count + c.maps) DESC, c.obs_count DESC, c.item_id",
+                    (gfx_id, 3),
                 ).fetchall()
         except sqlite3.OperationalError:
             rows = []
-        if rows:
-            return [
-                ResourceInfo(
-                    item_id=int(r[0]), name_en=r[2], name_fr=r[3], match_score=float(r[1]), verified=False
-                )
-                for r in rows
-            ]
-        try:
-            with sqlite3.connect(self._db_path) as conn:
-                row = conn.execute(
-                    "SELECT g.item_id, g.match_score, r.name_en, r.name_fr "
-                    "FROM gfx_resources g LEFT JOIN resources r ON r.item_id = g.item_id "
-                    "WHERE g.gfx_id = ?",
-                    (gfx_id,),
-                ).fetchone()
-        except sqlite3.OperationalError:
-            row = None
-        if row is not None:
-            return [
-                ResourceInfo(
-                    item_id=int(row[0]), name_en=row[2], name_fr=row[3], match_score=float(row[1]), verified=False
-                )
-            ]
-        return []
+        return [
+            ResourceInfo(
+                item_id=int(r[0]), name_en=r[2], name_fr=r[3],
+                match_score=float(r[1]), verified=False,
+            )
+            for r in rows
+        ]
 
     def record_cell_resource(
         self, map_id: int, cell_id: int, gfx_id: int | None, item_id: int, source: str = "runtime"
@@ -421,6 +380,32 @@ class ResourceDatabase:
                 "item_id = excluded.item_id, source = excluded.source",
                 (map_id, cell_id, gfx_id, item_id, source),
             )
+
+    def resolve_item_id(self, normalized_text: str) -> int | None:
+        """The item_id whose fr/en name appears in the normalised tooltip text.
+
+        The OCR text also carries noise ("+0%", "XP", "Faucher"). A resource matches
+        when its normalised name appears as a whole word (word boundaries), so a short
+        name like "Or" does not falsely match inside "Orge". Returns ``None`` when no
+        known resource name is present.
+        """
+        if not normalized_text:
+            return None
+        try:
+            with sqlite3.connect(self._db_path) as conn:
+                rows = conn.execute("SELECT item_id, name_en, name_fr FROM resources").fetchall()
+        except sqlite3.OperationalError:
+            return None
+        for item_id, name_en, name_fr in rows:
+            for name in (name_en, name_fr):
+                if name and re.search(rf"\b{re.escape(normalize_name(name))}\b", normalized_text):
+                    return int(item_id)
+        return None
+
+    def cell_resource(self, map_id: int, cell_id: int) -> int | None:
+        """The runtime-confirmed item_id for one cell, or ``None`` if unverified."""
+        override = self._cell_override(map_id, cell_id)
+        return override[0] if override is not None else None
 
     def _cell_override(self, map_id: int, cell_id: int) -> tuple[int, bool] | None:
         """The confirmed resource of one cell, or None."""

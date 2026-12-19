@@ -1,4 +1,4 @@
-"""Tests for the statistical gfxId -> resource mapping (group mode)."""
+"""Tests for the distribution primitives used by the gfx resolution engine."""
 
 from __future__ import annotations
 
@@ -7,17 +7,7 @@ import sqlite3
 from collections import Counter
 from pathlib import Path
 
-from bot_dofus_3.services.gfx_mapping import (
-    _jaccard,
-    assign_groups,
-    build_mapping,
-    correlate,
-    export_mapping,
-    load_dofus_maps,
-    per_map_votes,
-    report_csv,
-    validate_against_dofus_maps,
-)
+from bot_dofus_3.services.gfx_mapping import _jaccard, correlate, load_dofus_maps
 
 
 def make_db(path: Path) -> None:
@@ -73,53 +63,3 @@ def test_correlate_ranks_best_resource(tmp_path: Path) -> None:
     ranked = correlate(observed, expected, subareas)
     # gfx 100's best match is item 500 (same sub-area, same count)
     assert ranked[100][0][0] == 500
-
-
-def test_assign_groups_single_and_group() -> None:
-    observed = {1: Counter({10: 5}), 2: Counter({20: 10})}
-    expected = {500: Counter({10: 5}), 501: Counter({20: 6}), 502: Counter({20: 4})}
-    subareas = [10, 20]
-    ranked = correlate(observed, expected, subareas)
-    groups = assign_groups(observed, expected, ranked)
-    # gfx 1 is explained by a single resource
-    assert groups[1][0] == (500,)
-    # gfx 2 needs a group of two resources to cover its 10 nodes
-    assert set(groups[2][0]) == {501, 502}
-
-
-def test_per_map_votes_alignment(tmp_path: Path) -> None:
-    make_db(tmp_path / "db.sqlite")
-    dofus = {(1, 5, 5): Counter({500: 5, 501: 3})}
-    votes = per_map_votes(tmp_path / "db.sqlite", dofus)
-    assert votes[100][500] == 1
-    assert votes[101][501] == 1
-
-
-def test_build_mapping_end_to_end(tmp_path: Path) -> None:
-    make_db(tmp_path / "db.sqlite")
-    mapping = build_mapping(tmp_path / "db.sqlite")
-    assert mapping[100].item_ids == (500,)
-    assert mapping[100].confidence != "UNMATCHED"
-
-
-def test_export_and_report(tmp_path: Path) -> None:
-    make_db(tmp_path / "db.sqlite")
-    mapping = build_mapping(tmp_path / "db.sqlite")
-    rows = export_mapping(tmp_path / "db.sqlite", mapping)
-    assert rows >= 2
-    with sqlite3.connect(tmp_path / "db.sqlite") as conn:
-        cells = conn.execute("SELECT COUNT(*) FROM map_resource").fetchone()[0]
-        assert cells > 0
-    report_path = tmp_path / "report.csv"
-    assert report_csv(mapping, report_path) == len(mapping)
-    assert report_path.exists()
-
-
-def test_validate_against_dofus_maps(tmp_path: Path) -> None:
-    make_db(tmp_path / "db.sqlite")
-    harvest = tmp_path / "harvest.json"
-    harvest.write_text(json.dumps({"1": [[5, 5, 500, 5, 0], [5, 5, 501, 3, 0]]}))
-    result = validate_against_dofus_maps(tmp_path / "db.sqlite", harvest)
-    assert result["shared_coordinates"] == 1
-    assert result["aligned"] == 1
-    assert result["alignment_rate"] == 1.0

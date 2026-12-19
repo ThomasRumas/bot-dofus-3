@@ -11,9 +11,7 @@ import pytest
 from bot_dofus_3.services.map_resources import (
     ResourceDatabase,
     apply_gfx_overrides,
-    build_gfx_resources,
     build_gfx_worklist,
-    match_gfx_to_resources,
 )
 
 
@@ -95,77 +93,6 @@ def test_count_at(db: ResourceDatabase) -> None:
     assert db.count_at(999, 999) == 0
 
 
-# --- distribution matching (pure) ---
-
-
-def test_match_exact_distributions() -> None:
-    observed = {1: {1: 2, 2: 1}, 2: {3: 5}}
-    expected = {100: {1: 2, 2: 1}, 200: {3: 5}}
-    result = match_gfx_to_resources(observed, expected)
-    assert result[1] == (100, 1.0)
-    assert result[2] == (200, 1.0)
-
-
-def test_match_keeps_best_scoring_resource() -> None:
-    # gfx appears in subareas {1:3, 2:1}; item 10 matches exactly, item 20 only partially.
-    observed = {1: {1: 3, 2: 1}}
-    expected = {10: {1: 3, 2: 1}, 20: {1: 3}}
-    result = match_gfx_to_resources(observed, expected)
-    assert result[1][0] == 10
-    assert result[1][1] == 1.0
-
-
-def test_match_empty_inputs() -> None:
-    assert match_gfx_to_resources({}, {}) == {}
-    assert match_gfx_to_resources({1: {5: 2}}, {}) == {}
-
-
-# --- build_gfx_resources (reads raw tables, writes gfx_resources) ---
-
-
-def make_match_db(path: Path) -> None:
-    with sqlite3.connect(path) as conn:
-        conn.executescript(
-            """
-            CREATE TABLE maps (map_id INTEGER PRIMARY KEY, world_map INTEGER, pos_x INTEGER, pos_y INTEGER, sub_area_id INTEGER);
-            CREATE TABLE interactions (map_id INTEGER, world_id INTEGER, cell_id INTEGER, interactive_id INTEGER, gfx_id INTEGER);
-            CREATE TABLE resource_subarea_counts (item_id INTEGER, sub_area_id INTEGER, count INTEGER);
-            """
-        )
-        conn.executemany(
-            "INSERT INTO maps VALUES (?, ?, ?, ?, ?)", [(10, 1, 0, 0, 1), (11, 1, 0, 0, 2)]
-        )
-        conn.executemany(
-            "INSERT INTO interactions VALUES (?, ?, ?, ?, ?)",
-            [(10, 1, 0, 1, 1), (10, 1, 1, 2, 1), (11, 1, 2, 3, 2)],
-        )
-        conn.executemany(
-            "INSERT INTO resource_subarea_counts VALUES (?, ?, ?)",
-            [(100, 1, 2), (200, 2, 1)],
-        )
-
-
-def test_build_gfx_resources(tmp_path: Path) -> None:
-    path = tmp_path / "m.sqlite"
-    make_match_db(path)
-    assert build_gfx_resources(path) == 2
-    with sqlite3.connect(path) as conn:
-        rows = conn.execute(
-            "SELECT gfx_id, item_id, match_score FROM gfx_resources ORDER BY gfx_id"
-        ).fetchall()
-    assert rows == [(1, 100, 1.0), (2, 200, 1.0)]
-
-
-def test_build_gfx_resources_is_idempotent(tmp_path: Path) -> None:
-    path = tmp_path / "m.sqlite"
-    make_match_db(path)
-    build_gfx_resources(path)
-    build_gfx_resources(path)
-    with sqlite3.connect(path) as conn:
-        count = conn.execute("SELECT COUNT(*) FROM gfx_resources").fetchone()[0]
-    assert count == 2
-
-
 # --- ResourceDatabase.get_resource ---
 
 
@@ -174,11 +101,11 @@ def make_resource_db(path: Path) -> None:
         conn.executescript(
             """
             CREATE TABLE resources (item_id INTEGER PRIMARY KEY, name_en TEXT, name_fr TEXT);
-            CREATE TABLE gfx_resources (gfx_id INTEGER PRIMARY KEY, item_id INTEGER, match_score REAL);
+            CREATE TABLE gfx_resource_mapping (gfx_id INTEGER PRIMARY KEY, item_id INTEGER, status TEXT NOT NULL, confidence REAL NOT NULL, updated_at TEXT NOT NULL);
             """
         )
         conn.execute("INSERT INTO resources VALUES (303, 'Ash Wood', 'Bois de Frêne')")
-        conn.execute("INSERT INTO gfx_resources VALUES (650, 303, 0.97)")
+        conn.execute("INSERT INTO gfx_resource_mapping VALUES (650, 303, 'PROBABLE', 0.97, 'now')")
 
 
 def test_get_resource_returns_names(tmp_path: Path) -> None:
@@ -218,7 +145,12 @@ def make_label_db(path: Path) -> None:
             CREATE TABLE interactions (map_id INTEGER, world_id INTEGER, cell_id INTEGER, interactive_id INTEGER, gfx_id INTEGER);
             CREATE TABLE resource_subarea_counts (item_id INTEGER, sub_area_id INTEGER, count INTEGER);
             CREATE TABLE resources (item_id INTEGER PRIMARY KEY, name_en TEXT, name_fr TEXT);
+            CREATE TABLE gfx_resource_mapping (gfx_id INTEGER PRIMARY KEY, item_id INTEGER, status TEXT NOT NULL, confidence REAL NOT NULL, updated_at TEXT NOT NULL);
             """
+        )
+        conn.executemany(
+            "INSERT INTO gfx_resource_mapping VALUES (?, ?, ?, ?, ?)",
+            [(1, 100, 'PROBABLE', 0.9, 'now'), (2, 200, 'PROBABLE', 0.5, 'now')],
         )
         conn.executemany(
             "INSERT INTO maps VALUES (?, ?, ?, ?, ?)", [(10, 1, 9, 6, 1), (11, 1, 9, 6, 2)]
@@ -239,7 +171,6 @@ def make_label_db(path: Path) -> None:
 def test_worklist_lists_every_gfx_with_a_guess(tmp_path: Path) -> None:
     path = tmp_path / "m.sqlite"
     make_label_db(path)
-    build_gfx_resources(path)
     csv_path = tmp_path / "labels.csv"
     assert build_gfx_worklist(path, csv_path) == 2
     with open(csv_path, newline="") as f:
@@ -254,7 +185,6 @@ def test_worklist_lists_every_gfx_with_a_guess(tmp_path: Path) -> None:
 def test_overrides_win_over_the_match_and_add_nothing_for_unlabelled(tmp_path: Path) -> None:
     path = tmp_path / "m.sqlite"
     make_label_db(path)
-    build_gfx_resources(path)
     csv_path = tmp_path / "labels.csv"
     build_gfx_worklist(path, csv_path)
     with open(csv_path, "w", newline="") as f:
@@ -276,7 +206,6 @@ def test_overrides_win_over_the_match_and_add_nothing_for_unlabelled(tmp_path: P
 def test_summary_groups_resource_per_cell(tmp_path: Path) -> None:
     path = tmp_path / "m.sqlite"
     make_label_db(path)
-    build_gfx_resources(path)
     summary = ResourceDatabase(path).get_resource_summary(9, 6, world_map=1)
     assert [(s.item_id, s.cells) for s in summary] == [(100, (0, 4)), (200, (7,))]
     assert summary[0].name_fr == "Blé"
@@ -293,18 +222,19 @@ def test_page_download_csv_is_accepted(tmp_path: Path) -> None:
     assert info is not None and info.item_id == 200 and info.verified
 
 
-# --- statistical group mapping (gfx_mapping) + runtime cell overrides ---
+# --- resolved candidate mapping + runtime cell overrides ---
 
 
 def make_mapping_db(path: Path) -> None:
-    """maps 10/11 at (9,6); gfx 650 is a group {303, 473}, gfx 660 a single resource."""
+    """maps 10/11 at (9,6); gfx 650 has two candidates {303, 473}, gfx 660 a single resource."""
     with sqlite3.connect(path) as conn:
         conn.executescript(
             """
             CREATE TABLE maps (map_id INTEGER PRIMARY KEY, world_map INTEGER, pos_x INTEGER, pos_y INTEGER, sub_area_id INTEGER);
             CREATE TABLE interactions (map_id INTEGER, world_id INTEGER, cell_id INTEGER, interactive_id INTEGER, gfx_id INTEGER);
             CREATE TABLE resources (item_id INTEGER PRIMARY KEY, name_en TEXT, name_fr TEXT);
-            CREATE TABLE gfx_mapping (gfx_id INTEGER, item_id INTEGER, confidence TEXT, score REAL, map_votes INTEGER, PRIMARY KEY (gfx_id, item_id));
+            CREATE TABLE gfx_resource_candidates (gfx_id INTEGER NOT NULL, item_id INTEGER NOT NULL, obs_count INTEGER NOT NULL, maps INTEGER NOT NULL, subzones INTEGER NOT NULL, verified_count INTEGER NOT NULL, share REAL NOT NULL, PRIMARY KEY (gfx_id, item_id));
+            CREATE TABLE gfx_resource_mapping (gfx_id INTEGER PRIMARY KEY, item_id INTEGER, status TEXT NOT NULL, confidence REAL NOT NULL, updated_at TEXT NOT NULL);
             """
         )
         conn.executemany("INSERT INTO maps VALUES (?, ?, ?, ?, ?)", [(10, 1, 9, 6, 1)])
@@ -318,8 +248,12 @@ def make_mapping_db(path: Path) -> None:
              (400, "Barley", "Orge")],
         )
         conn.executemany(
-            "INSERT INTO gfx_mapping VALUES (?, ?, ?, ?, ?)",
-            [(650, 303, "HIGH", 0.6, 23), (650, 473, "HIGH", 0.6, 23), (660, 400, "HIGH", 0.9, 15)],
+            "INSERT INTO gfx_resource_candidates VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [(650, 303, 10, 5, 0, 0, 0.6), (650, 473, 4, 2, 0, 0, 0.4), (660, 400, 8, 4, 0, 0, 1.0)],
+        )
+        conn.executemany(
+            "INSERT INTO gfx_resource_mapping VALUES (?, ?, ?, ?, ?)",
+            [(650, 303, 'PROBABLE', 0.6, 'now'), (660, 400, 'EXCEPTION', 0.5, 'now')],
         )
 
 
@@ -371,3 +305,41 @@ def test_cell_override_is_idempotent(tmp_path: Path) -> None:
     db.record_cell_resource(10, 0, 650, 303)  # re-record replaces
     summary = db.get_resource_summary(9, 6, world_map=1)
     assert next(s for s in summary if s.cells == (0,)).item_id == 303
+
+
+def test_resolve_item_id_matches_whole_words(tmp_path: Path) -> None:
+    path = tmp_path / "m.sqlite"
+    with sqlite3.connect(path) as conn:
+        conn.execute("CREATE TABLE resources (item_id INTEGER PRIMARY KEY, name_en TEXT, name_fr TEXT)")
+        conn.execute("INSERT INTO resources VALUES (289, 'Wheat', 'Blé')")
+        conn.execute("INSERT INTO resources VALUES (313, 'Gold', 'Or')")
+        conn.execute("INSERT INTO resources VALUES (400, 'Barley', 'Orge')")
+    db = ResourceDatabase(path)
+    # OCR tooltip carries noise; the normalised name must match as a whole word.
+    assert db.resolve_item_id("ble faucher +0% xp") == 289
+    assert db.resolve_item_id("wheat") == 289
+    # "Or" must NOT match inside "Orge" (word-boundary, not substring).
+    assert db.resolve_item_id("orge faucher") == 400
+    assert db.resolve_item_id("or faucher") == 313
+    assert db.resolve_item_id("xyz") is None
+    assert db.resolve_item_id("") is None
+
+
+def test_mapping_of_returns_status_and_confidence(tmp_path: Path) -> None:
+    path = tmp_path / "m.sqlite"
+    make_mapping_db(path)
+    db = ResourceDatabase(path)
+    assert db.mapping_of(650) == (303, "PROBABLE", 0.6)
+    assert db.mapping_of(999) is None
+    assert db.mapping_of(None) is None
+
+
+def test_resolved_resource_requires_strong_status(tmp_path: Path) -> None:
+    # PROBABLE mappings are targetable; EXCEPTION is not; a runtime override always is.
+    path = tmp_path / "m.sqlite"
+    make_mapping_db(path)
+    db = ResourceDatabase(path)
+    assert db.resolved_resource(10, 0, 650) == 303  # PROBABLE -> harvestable
+    assert db.resolved_resource(10, 42, 660) is None  # EXCEPTION -> not auto-targeted
+    db.record_cell_resource(10, 42, 660, 400)
+    assert db.resolved_resource(10, 42, 660) == 400  # runtime-confirmed -> harvestable
