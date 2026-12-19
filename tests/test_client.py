@@ -36,13 +36,15 @@ def fake_finder(
 
 
 def test_click_converts_and_clicks_absolute():
-    # AC-1: click converts window-relative -> absolute, calls pyautogui.click with the
-    # absolute ints, and returns them.
+    # AC-1: click converts window-relative -> absolute, presses with a ~50 ms hold,
+    # and returns the absolute ints.
     window = Window("Dofus - Release", left=120, top=60, width=640, height=480)
     with patch.object(client, "pyautogui") as pyautogui:
         result = DofusClient(window_finder=fake_finder(window)).click(10, 20)
     assert result == (130, 80)
-    pyautogui.click.assert_called_once_with(130, 80)
+    pyautogui.mouseDown.assert_called_once_with(130, 80, button="left")
+    pyautogui.sleep.assert_called_once_with(0.05)
+    pyautogui.mouseUp.assert_called_once_with(130, 80, button="left")
 
 
 def test_click_propagates_window_not_found():
@@ -82,7 +84,9 @@ def test_click_returns_window_absolute_coords():
         result = DofusClient(window_finder=fake_finder(window)).click(3, 4)
     assert result == window.to_screen(3, 4) == (4, 6)
     assert isinstance(result[0], int) and isinstance(result[1], int)
-    pyautogui.click.assert_called_once_with(4, 6)
+    pyautogui.mouseDown.assert_called_once_with(4, 6, button="left")
+    pyautogui.sleep.assert_called_once_with(0.05)
+    pyautogui.mouseUp.assert_called_once_with(4, 6, button="left")
 
 
 def test_move_sends_ordered_default_combo():
@@ -150,7 +154,9 @@ def test_no_logger_means_no_logging_and_unchanged_behavior():
         c = DofusClient(window_finder=fake_finder(window))
         assert c._logger is None
         assert c.click(3, 4) == (3, 4)
-    pyautogui.click.assert_called_once_with(3, 4)
+    pyautogui.mouseDown.assert_called_once_with(3, 4, button="left")
+    pyautogui.sleep.assert_called_once_with(0.05)
+    pyautogui.mouseUp.assert_called_once_with(3, 4, button="left")
 
     with patch.object(client, "pyautogui") as pyautogui:
         DofusClient().move(Direction.SOUTH)

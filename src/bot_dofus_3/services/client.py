@@ -57,7 +57,12 @@ class DofusClient:
         screen_x, screen_y = window.to_screen(x, y)
         if self._logger is not None:
             self._logger.log(f"CLICK window=({x},{y}) screen=({screen_x},{screen_y})")
-        pyautogui.click(screen_x, screen_y)
+        # pyautogui.click posts mouseDown+mouseUp back-to-back (no hold), which the
+        # Dofus client can miss. Press, hold ~50 ms, release — mouseDown also moves
+        # the cursor to the point, so no separate moveTo is needed.
+        pyautogui.mouseDown(screen_x, screen_y, button="left")
+        pyautogui.sleep(0.05)
+        pyautogui.mouseUp(screen_x, screen_y, button="left")
         return (screen_x, screen_y)
 
     def move(self, direction: Direction) -> None:

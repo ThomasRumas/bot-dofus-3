@@ -70,8 +70,8 @@ def test_run_clicks_random_points_inside_window():
     # AC-2: RANDOM_CLICKS clicks, each window-relative point inside the bounds.
     with patch.object(client_module, "pyautogui") as pyautogui:
         make_runner().run()
-    assert pyautogui.click.call_count == cli.RANDOM_CLICKS
-    for screen_call in pyautogui.click.call_args_list:
+    assert pyautogui.mouseDown.call_count == cli.RANDOM_CLICKS
+    for screen_call in pyautogui.mouseDown.call_args_list:
         screen_x, screen_y = screen_call.args
         rel_x, rel_y = screen_x - WINDOW.left, screen_y - WINDOW.top
         assert 0 <= rel_x <= WINDOW.width - 1
