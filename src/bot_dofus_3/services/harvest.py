@@ -1,10 +1,11 @@
 """One-map harvest loop: find halos, hover, OCR, match, click.
 
-For a single map: press ``Y`` to reveal the white interactive halos, hover each,
+For a single map: hold ``Y`` to reveal the white interactive halos, hover each,
 OCR the tooltip, and click when the resource name matches the map's harvest list
-and the node is not depleted ("Epuisé"). Clicking makes the player walk over and
-harvest automatically — no adjacency or navigation needed. A configurable
-timeout separates harvests.
+and the node is not depleted ("Epuisé"). Y stays held through the whole round —
+the halos and the harvest cursor only exist while it is pressed. Clicking makes
+the player walk over and harvest automatically — no adjacency or navigation
+needed. A configurable timeout separates harvests.
 
 The database is **read** (the map's harvest names) but not written yet; recording
 runtime confirmations into ``cell_overrides`` is a later step.
@@ -145,28 +146,29 @@ class HarvestRunner:
         rounds = 0
         while self._config.max_rounds is None or rounds < self._config.max_rounds:
             rounds += 1
-            # Y is hold-to-reveal: keep it down while capturing so the halos are
-            # on screen, then release. try/finally guarantees the release.
+            # Y is hold-to-reveal: the halos and the harvest cursor only exist
+            # while the key is held, so keep it down through the whole round —
+            # scan, hover, OCR and click — and release it in finally.
             self._client.key_down("y")
             try:
                 self._sleep(self._config.halo_wait)
                 image = self._capture()
+                halos = detect_halos(image, self._config.halo_threshold, self._config.halo_min_size)
+                harvested_one = False
+                for halo in halos:
+                    verdict = self._inspect(halo, names)
+                    if verdict == "available":
+                        self._log(f"Harvesting halo at ({halo.x},{halo.y})")
+                        self._client.click(halo.x, halo.y)
+                        harvested += 1
+                        harvested_one = True
+                        break
+                if not harvested_one:
+                    self._log("No available harvest resource found; stopping")
+                    break
+                self._sleep(self._rng.randint(*self._config.timeout))
             finally:
                 self._client.key_up("y")
-            halos = detect_halos(image, self._config.halo_threshold, self._config.halo_min_size)
-            harvested_one = False
-            for halo in halos:
-                verdict = self._inspect(halo, names)
-                if verdict == "available":
-                    self._log(f"Harvesting halo at ({halo.x},{halo.y})")
-                    self._client.click(halo.x, halo.y)
-                    harvested += 1
-                    harvested_one = True
-                    break
-            if not harvested_one:
-                self._log("No available harvest resource found; stopping")
-                break
-            self._sleep(self._rng.randint(*self._config.timeout))
         return {"harvested": harvested, "rounds": rounds}
 
 

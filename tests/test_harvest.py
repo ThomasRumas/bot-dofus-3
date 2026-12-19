@@ -18,19 +18,25 @@ class FakeClient:
         self.key_ups: list[str] = []
         self.hovered: list[tuple[int, int]] = []
         self.clicked: list[tuple[int, int]] = []
+        #: Ordered record of every action, to assert what happens while Y is held.
+        self.events: list[str] = []
 
     def key_down(self, key: str) -> None:
         self.key_downs.append(key)
+        self.events.append(f"down:{key}")
 
     def key_up(self, key: str) -> None:
         self.key_ups.append(key)
+        self.events.append(f"up:{key}")
 
     def hover(self, x: int, y: int) -> tuple[int, int]:
         self.hovered.append((x, y))
+        self.events.append(f"hover:{(x, y)}")
         return (x, y)
 
     def click(self, x: int, y: int) -> tuple[int, int]:
         self.clicked.append((x, y))
+        self.events.append(f"click:{(x, y)}")
         return (x, y)
 
 
@@ -133,3 +139,22 @@ def test_runner_skips_unmatched_tooltip() -> None:
     result = runner.run()
     assert result == {"harvested": 0, "rounds": 1}
     assert client.clicked == []
+
+
+def test_click_happens_while_y_is_held() -> None:
+    # The harvest click must land between key_down("y") and key_up("y"):
+    # halos and the harvest cursor only exist while Y is held.
+    client = FakeClient()
+    runner = HarvestRunner(
+        client=client,
+        capture=lambda: _halo_image(),
+        db=FakeDb(),
+        config=_config(max_rounds=1),
+        ocr=lambda image, lang, near=None: "Blé Faucher",  # always available
+        sleep=lambda _s: None,
+    )
+    runner.run()
+    assert client.events[0] == "down:y"
+    assert client.events[-1] == "up:y"
+    assert client.clicked == [(120, 120)]
+    assert client.events.index("click:(120, 120)") < len(client.events) - 1
