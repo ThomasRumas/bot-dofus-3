@@ -11,6 +11,11 @@ from three evidence sources, in strength order:
    observations. This is map-level evidence — no cell identity is claimed.
 3. ``client_subarea`` — **aggregate** distribution correlation (client-internal
    ``resource_subarea_counts``); only the best-ranked resource per graphic is kept.
+4. ``manual`` — **administrator decisions** (the mapping studio) stored in
+   ``gfx_manual_associations``: validated pairs win as exact evidence, rejected
+   candidates are excluded from the ranking, ambiguous decisions force AMBIGUOUS.
+   Manual state is re-applied on every resolve, so it survives pipeline rebuilds,
+   and every decision is kept in ``gfx_mapping_history``.
 
 Every assertion is stored as an observation with its provenance (source, method, exact
 flag, coordinate, sub-area). Candidates aggregate them globally per gfx — distinct maps
@@ -24,6 +29,7 @@ previously confirmed mapping is reconsidered automatically when new evidence app
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import sqlite3
 from collections import Counter, defaultdict
@@ -48,6 +54,7 @@ __all__ = [
     "aggregate_candidates",
     "build_observations",
     "drop_legacy_tables",
+    "ensure_manual_schema",
     "resolve",
     "resolve_report",
 ]
@@ -70,6 +77,9 @@ MARGIN = 1.5
 
 #: status order for reports (best first)
 STATUS_ORDER = {CONFIRMED: 0, PROBABLE: 1, EXCEPTION: 2, AMBIGUOUS: 3, CANDIDATE: 4, UNKNOWN: 5}
+
+#: admin decisions stored in ``gfx_manual_associations``
+VALIDATED, REJECTED, AMBIGUOUS_DECISION = "VALIDATED", "REJECTED", "AMBIGUOUS"
 
 
 @dataclass(frozen=True)
@@ -98,6 +108,7 @@ class Resolved:
     item_id: int | None
     status: str
     confidence: float
+    source: str = "auto"  # 'auto' = resolver output, 'manual' = admin decision
 
 
 # --------------------------------------------------------------------------- schema
@@ -119,12 +130,55 @@ def ensure_schema(db_path: str | Path) -> None:
                 PRIMARY KEY (gfx_id, item_id));
             CREATE TABLE IF NOT EXISTS gfx_resource_mapping (
                 gfx_id INTEGER PRIMARY KEY, item_id INTEGER, status TEXT NOT NULL,
-                confidence REAL NOT NULL, updated_at TEXT NOT NULL);
+                confidence REAL NOT NULL, updated_at TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'auto');
             CREATE TABLE IF NOT EXISTS gfx_mapping_conflicts (
                 map_id INTEGER NOT NULL, gfx_id INTEGER NOT NULL, item_id INTEGER NOT NULL,
                 reason TEXT NOT NULL, PRIMARY KEY (map_id, gfx_id, item_id, reason));
             """
         )
+        # databases extracted before the manual-validation layer: add the column in place
+        with contextlib.suppress(sqlite3.OperationalError):
+            conn.execute(
+                "ALTER TABLE gfx_resource_mapping ADD COLUMN source TEXT NOT NULL DEFAULT 'auto'"
+            )
+
+
+def ensure_manual_schema(db_path: str | Path) -> None:
+    """The studio's manual-evidence tables: admin decisions and their full history."""
+    with sqlite3.connect(db_path) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS gfx_manual_associations (
+                gfx_id INTEGER NOT NULL, item_id INTEGER NOT NULL,
+                decision TEXT NOT NULL,               -- VALIDATED / REJECTED / AMBIGUOUS
+                confidence REAL NOT NULL DEFAULT 1.0,
+                notes TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                PRIMARY KEY (gfx_id, item_id));
+            CREATE TABLE IF NOT EXISTS gfx_mapping_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                gfx_id INTEGER NOT NULL, item_id INTEGER,
+                event TEXT NOT NULL,                  -- validate / reject / ambiguous / remove
+                old_item_id INTEGER, old_status TEXT, new_status TEXT,
+                source TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL);
+            """
+        )
+
+
+def _manual_by_gfx(db_path: str | Path) -> dict[int, list[tuple[int, str, float]]]:
+    """Admin decisions per gfx: ``(item_id, decision, confidence)``; empty when no table."""
+    with sqlite3.connect(db_path) as conn:
+        try:
+            rows = conn.execute(
+                "SELECT gfx_id, item_id, decision, confidence FROM gfx_manual_associations"
+            ).fetchall()
+        except sqlite3.OperationalError:
+            return {}
+    out: dict[int, list[tuple[int, str, float]]] = defaultdict(list)
+    for gfx, item, decision, confidence in rows:
+        out[int(gfx)].append((int(item), str(decision), float(confidence)))
+    return out
 
 
 def drop_legacy_tables(db_path: str | Path) -> None:
@@ -164,7 +218,9 @@ def _runtime_observations(db_path: str | Path) -> list[tuple]:
             rows = conn.execute(
                 "SELECT map_id, cell_id, gfx_id, item_id, source FROM cell_overrides"
             ).fetchall()
-            subs = {int(r[0]): int(r[1]) for r in conn.execute("SELECT map_id, sub_area_id FROM maps")}
+            subs = {
+                int(r[0]): int(r[1]) for r in conn.execute("SELECT map_id, sub_area_id FROM maps")
+            }
         except sqlite3.OperationalError:
             return []
     out = []
@@ -175,8 +231,17 @@ def _runtime_observations(db_path: str | Path) -> list[tuple]:
         key = _coord_key(*coord) if coord else f"map:{map_id}"
         method = "runtime_ocr" if source == "runtime" else str(source)
         out.append(
-            ("runtime", key, int(map_id), int(cell_id), int(gfx_id), int(item_id), method, 1,
-             subs.get(int(map_id), -1))
+            (
+                "runtime",
+                key,
+                int(map_id),
+                int(cell_id),
+                int(gfx_id),
+                int(item_id),
+                method,
+                1,
+                subs.get(int(map_id), -1),
+            )
         )
     return out
 
@@ -188,9 +253,7 @@ def _hand_observations(db_path: str | Path) -> list[tuple]:
             rows = conn.execute("SELECT gfx_id, item_id FROM gfx_overrides").fetchall()
         except sqlite3.OperationalError:
             return []
-    return [
-        ("hand", "*", -1, -1, int(gfx), int(item), "hand_label", 1, -1) for gfx, item in rows
-    ]
+    return [("hand", "*", -1, -1, int(gfx), int(item), "hand_label", 1, -1) for gfx, item in rows]
 
 
 def _deduped_gfx_by_coord(db_path: str | Path) -> dict[str, Counter[int]]:
@@ -229,7 +292,9 @@ def _dofus_observations(
     """
     theirs = _theirs_by_coord(dofus_maps_path)
     if valid_items is not None:
-        theirs = {k: Counter({i: c for i, c in v.items() if i in valid_items}) for k, v in theirs.items()}
+        theirs = {
+            k: Counter({i: c for i, c in v.items() if i in valid_items}) for k, v in theirs.items()
+        }
     ours = _deduped_gfx_by_coord(db_path)
     out: list[tuple] = []
     for key, gfx_counts in ours.items():
@@ -245,7 +310,17 @@ def _dofus_observations(
         for r, c in zip(rows, cols, strict=True):
             if cost[r, c] == 0:  # exact count match -> inferred association
                 out.append(
-                    ("dofus_maps", key, -1, -1, gfx_list[r], item_list[c], "hungarian_counts", 0, -1)
+                    (
+                        "dofus_maps",
+                        key,
+                        -1,
+                        -1,
+                        gfx_list[r],
+                        item_list[c],
+                        "hungarian_counts",
+                        0,
+                        -1,
+                    )
                 )
     return out
 
@@ -289,7 +364,9 @@ def build_observations(
     rows.extend(_subarea_observations(db_path, valid_items))
     with sqlite3.connect(db_path) as conn:
         conn.execute("DELETE FROM gfx_observations")
-        conn.executemany("INSERT INTO gfx_observations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", sorted(set(rows)))
+        conn.executemany(
+            "INSERT INTO gfx_observations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", sorted(set(rows))
+        )
     return len(rows)
 
 
@@ -310,7 +387,9 @@ def aggregate_candidates(db_path: str | Path) -> int:
             FROM gfx_observations GROUP BY gfx_id, item_id
             """
         ).fetchall()
-        totals = dict(conn.execute("SELECT gfx_id, COUNT(*) FROM gfx_observations GROUP BY gfx_id").fetchall())
+        totals = dict(
+            conn.execute("SELECT gfx_id, COUNT(*) FROM gfx_observations GROUP BY gfx_id").fetchall()
+        )
         conn.execute("DELETE FROM gfx_resource_candidates")
         conn.executemany(
             "INSERT INTO gfx_resource_candidates VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -333,7 +412,11 @@ def _candidates_by_gfx(db_path: str | Path) -> dict[int, list[Candidate]]:
         ).fetchall()
     out: dict[int, list[Candidate]] = defaultdict(list)
     for gfx, item, obs, maps, subs, verified, share in rows:
-        out[int(gfx)].append(Candidate(int(gfx), int(item), int(obs), int(maps), int(subs), int(verified), float(share)))
+        out[int(gfx)].append(
+            Candidate(
+                int(gfx), int(item), int(obs), int(maps), int(subs), int(verified), float(share)
+            )
+        )
     return out
 
 
@@ -381,18 +464,45 @@ def resolve(
     """
     ensure_schema(db_path)
     by_gfx = _candidates_by_gfx(db_path)
+    manual = _manual_by_gfx(db_path)
     now = datetime.now(UTC).isoformat(timespec="seconds")
     mapping: dict[int, Resolved] = {}
     conflicts: list[tuple] = []
 
     for gfx, candidates in by_gfx.items():
-        ranked = sorted(candidates, key=lambda c: (-c.score, -c.obs_count, c.item_id))
-        resolved, gfx_conflicts = _resolve_gfx(gfx, ranked)
-        mapping[gfx] = resolved
+        decisions = manual.get(gfx, [])
+        rejected = {item for item, dec, _ in decisions if dec == REJECTED}
+        validated = [(item, conf) for item, dec, conf in decisions if dec == VALIDATED]
+        ambiguous = any(dec == AMBIGUOUS_DECISION for _, dec, _ in decisions)
+
+        ranked = sorted(
+            (c for c in candidates if c.item_id not in rejected),
+            key=lambda c: (-c.score, -c.obs_count, c.item_id),
+        )
+        if ranked:
+            resolved, gfx_conflicts = _resolve_gfx(gfx, ranked)
+        else:
+            resolved, gfx_conflicts = Resolved(gfx, None, UNKNOWN, 0.0), []
         conflicts.extend(gfx_conflicts)
         # Runner-up candidates that disagree with the accepted mapping for this gfx
         for c in ranked[1:]:
             conflicts.append((-1, gfx, c.item_id, "disagrees_mapping"))
+
+        # Manual decisions outrank the automatic resolution; a contradiction with the
+        # automatic mapping is recorded, never silently dropped.
+        if validated:
+            if resolved.item_id is not None and resolved.item_id not in {i for i, _ in validated}:
+                conflicts.append((-1, gfx, resolved.item_id, "manual_superseded"))
+            item, confidence = max(validated, key=lambda e: (e[1], -e[0]))
+            status = AMBIGUOUS if ambiguous else CONFIRMED
+            resolved = Resolved(gfx, item, status, confidence, source="manual")
+        elif ambiguous:
+            if resolved.item_id is not None:
+                conflicts.append((-1, gfx, resolved.item_id, "manual_ambiguous"))
+            resolved = Resolved(
+                gfx, resolved.item_id, AMBIGUOUS, resolved.confidence, source="manual"
+            )
+        mapping[gfx] = resolved
 
     # graphics present in the client data but without any evidence stay UNKNOWN
     with sqlite3.connect(db_path) as conn:
@@ -427,13 +537,14 @@ def resolve(
     with sqlite3.connect(db_path) as conn:
         conn.execute("DELETE FROM gfx_mapping_conflicts")
         conn.executemany(
-            "INSERT OR IGNORE INTO gfx_mapping_conflicts VALUES (?, ?, ?, ?)", sorted(set(conflicts))
+            "INSERT OR IGNORE INTO gfx_mapping_conflicts VALUES (?, ?, ?, ?)",
+            sorted(set(conflicts)),
         )
         conn.execute("DELETE FROM gfx_resource_mapping")
         conn.executemany(
-            "INSERT INTO gfx_resource_mapping VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO gfx_resource_mapping VALUES (?, ?, ?, ?, ?, ?)",
             [
-                (r.gfx_id, r.item_id, r.status, r.confidence, now)
+                (r.gfx_id, r.item_id, r.status, r.confidence, now, r.source)
                 for r in sorted(mapping.values(), key=lambda r: r.gfx_id)
             ],
         )
@@ -455,7 +566,17 @@ def resolve_report(
     with open(out_csv, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(
-            ["gfx_id", "item_id", "status", "confidence", "obs_count", "maps", "subzones", "verified_count", "share"]
+            [
+                "gfx_id",
+                "item_id",
+                "status",
+                "confidence",
+                "obs_count",
+                "maps",
+                "subzones",
+                "verified_count",
+                "share",
+            ]
         )
         with sqlite3.connect(db_path) as conn:
             stats = {
@@ -465,7 +586,9 @@ def resolve_report(
                     "FROM gfx_resource_candidates"
                 )
             }
-        for r in sorted(mapping.values(), key=lambda r: (STATUS_ORDER[r.status], -r.confidence, r.gfx_id)):
+        for r in sorted(
+            mapping.values(), key=lambda r: (STATUS_ORDER[r.status], -r.confidence, r.gfx_id)
+        ):
             obs, maps, subs, verified, share = stats.get((r.gfx_id, r.item_id), (0, 0, 0, 0, 0.0))
             w.writerow(
                 [

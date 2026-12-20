@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "dgSpecHash": "neJ+Zh+fOu8=",
+  "success": true,
+  "projectFilePath": "/Volumes/DOCUMENTS/Users/thomas/Documents/workspace/bot-dofus-3/tools/bundle-probe/bundle-probe.csproj",
+  "expectedPackageFiles": [
+    "/Volumes/DOCUMENTS/Users/thomas/.nuget/packages/assetstools.net/3.0.5/assetstools.net.3.0.5.nupkg.sha512"
+  ],
+  "logs": []
+}

@@ -138,6 +138,21 @@ uv run ruff        # linter
 uv run ty          # type checker
 ```
 
+## GFX Mapping Administration Studio
+
+A local web interface for identifying `GFX_ID → RESOURCE_ID` associations by eye:
+unresolved queue with sprite previews, ranked candidates, a searchable resource selector,
+validate/reject/ambiguous actions with keyboard shortcuts, conflicts, validation history
+and statistics. Administrator decisions are stored as manual evidence and incorporated by
+the resolution pipeline on every rebuild.
+
+```bash
+uv run python scripts/build_asset_inventory.py   # once: asset metadata + thumbnails from the client
+uv run python -m bot_dofus_3.studio              # http://127.0.0.1:8000
+```
+
+See `docs/studio.md` for the data model, workflow and limits.
+
 ## Disclaimer
 
 This project is a research/study tool. Automating play may violate Dofus's rules of service;
