@@ -30,7 +30,6 @@ previously confirmed mapping is reconsidered automatically when new evidence app
 from __future__ import annotations
 
 import contextlib
-import csv
 import sqlite3
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -56,7 +55,7 @@ __all__ = [
     "drop_legacy_tables",
     "ensure_manual_schema",
     "resolve",
-    "resolve_report",
+    "resolve_summary",
 ]
 
 UNKNOWN, CANDIDATE, PROBABLE, CONFIRMED, AMBIGUOUS, EXCEPTION = (
@@ -74,9 +73,6 @@ MIN_MAPS = 3
 VERIFY_WEIGHT = 3
 #: the best candidate must beat the runner-up by this factor to be PROBABLE
 MARGIN = 1.5
-
-#: status order for reports (best first)
-STATUS_ORDER = {CONFIRMED: 0, PROBABLE: 1, EXCEPTION: 2, AMBIGUOUS: 3, CANDIDATE: 4, UNKNOWN: 5}
 
 #: admin decisions stored in ``gfx_manual_associations``
 VALIDATED, REJECTED, AMBIGUOUS_DECISION = "VALIDATED", "REJECTED", "AMBIGUOUS"
@@ -551,67 +547,16 @@ def resolve(
     return mapping
 
 
-# --------------------------------------------------------------------------- reporting
+# --------------------------------------------------------------------------- summary
 
 
-def resolve_report(
+def resolve_summary(
     db_path: str | Path,
-    out_csv: str | Path,
     dofus_maps_path: str | Path | None = None,
-    conflicts_csv: str | Path | None = None,
 ) -> dict[str, int]:
-    """Resolve, write the mapping/conflict CSVs and return the summary totals."""
+    """Resolve the mapping and return the summary totals (results stay in the DB)."""
     mapping = resolve(db_path, dofus_maps_path)
     by_status: Counter[str] = Counter(r.status for r in mapping.values())
-    with open(out_csv, "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(
-            [
-                "gfx_id",
-                "item_id",
-                "status",
-                "confidence",
-                "obs_count",
-                "maps",
-                "subzones",
-                "verified_count",
-                "share",
-            ]
-        )
-        with sqlite3.connect(db_path) as conn:
-            stats = {
-                (int(g), int(i)): (obs, maps, subs, verified, share)
-                for g, i, obs, maps, subs, verified, share in conn.execute(
-                    "SELECT gfx_id, item_id, obs_count, maps, subzones, verified_count, share "
-                    "FROM gfx_resource_candidates"
-                )
-            }
-        for r in sorted(
-            mapping.values(), key=lambda r: (STATUS_ORDER[r.status], -r.confidence, r.gfx_id)
-        ):
-            obs, maps, subs, verified, share = stats.get((r.gfx_id, r.item_id), (0, 0, 0, 0, 0.0))
-            w.writerow(
-                [
-                    r.gfx_id,
-                    r.item_id if r.item_id is not None else "",
-                    r.status,
-                    f"{r.confidence:.2f}",
-                    obs if r.item_id is not None else 0,
-                    maps if r.item_id is not None else 0,
-                    subs if r.item_id is not None else 0,
-                    verified if r.item_id is not None else 0,
-                    f"{share:.2f}" if r.item_id is not None else "",
-                ]
-            )
-    if conflicts_csv is not None:
-        with open(conflicts_csv, "w", newline="") as f:
-            w = csv.writer(f)
-            w.writerow(["map_id", "gfx_id", "item_id", "reason"])
-            with sqlite3.connect(db_path) as conn:
-                for row in conn.execute(
-                    "SELECT map_id, gfx_id, item_id, reason FROM gfx_mapping_conflicts ORDER BY reason, gfx_id"
-                ):
-                    w.writerow(row)
 
     ours = _deduped_gfx_by_coord(db_path)
     theirs = _theirs_by_coord(dofus_maps_path) if dofus_maps_path else {}

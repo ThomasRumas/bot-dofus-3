@@ -1,15 +1,16 @@
-"""One-map harvest loop: find halos, hover, OCR, match, click.
+"""One-map harvest loop: grid-sweep every resource the database lists.
 
-For a single map: hold ``Y`` to reveal the white interactive halos, hover each,
-OCR the tooltip, and click when the resource name matches the map's harvest list
-or the "Faucher" button is present, and the node is not depleted ("Epuisé").
-Y stays held through the whole round —
-the halos and the harvest cursor only exist while it is pressed. Clicking makes
-the player walk over and harvest automatically — no adjacency or navigation
-needed. A configurable timeout separates harvests.
+The grid mapper turns cell ids into window pixels, so harvest targets come from
+the database, not from screen scanning: no Y press, no halo detection. For each
+resource on the map, every cell that can hold it is hovered, the tooltip is OCR'd,
+and the cell is clicked when the resource name matches the map's harvest list or
+the "Faucher" button is present, and the node is not depleted ("Epuisé").
+Clicking makes the player walk over and harvest automatically — no adjacency or
+navigation needed. A configurable timeout separates harvests and a combat pause
+interrupts the sweep.
 
 The database is read (the map's harvest names) and **written**: when a grid mapper is
-supplied, each available halo whose cell resource is still unknown is OCR'd, resolved
+supplied, each available cell whose resource is still unknown is OCR'd, resolved
 to an item and recorded into ``cell_overrides``, fixing the map as the bot works.
 """
 
@@ -27,7 +28,6 @@ from PIL import Image
 
 from bot_dofus_3.services.combat import detect_combat
 from bot_dofus_3.services.grid import DofusGridMapper
-from bot_dofus_3.services.halo import Halo, detect_halos
 from bot_dofus_3.services.logger import Logger
 from bot_dofus_3.services.map_resources import ResourceCell, ResourceSummary
 from bot_dofus_3.services.ocr import find_tooltip_box, is_depleted, normalize_name, ocr_tooltip
@@ -100,11 +100,6 @@ class HarvestConfig:
     timeout: tuple[int, int] = (5, 10)
     #: tesseract language for the tooltip OCR.
     language: str = "fra"
-    #: Halo detection: near-white brightness threshold and minimum cluster size.
-    halo_threshold: int = 220
-    halo_min_size: int = 30
-    #: Pause after pressing Y, before capturing, so the halos can render.
-    halo_wait: float = 0.3
     #: Pause after hovering, before re-capturing, so the tooltip can appear.
     hover_wait: float = 0.4
     #: Safety stop after this many scan rounds (None = until nothing harvestable).
@@ -163,16 +158,16 @@ class HarvestRunner:
                     names.add(normalize_name(name))
         return names
 
-    def _hover(self, halo: Halo) -> tuple[str, Image.Image]:
-        """Hover, capture and OCR a halo; return ``(normalized_text, image)``."""
-        self._client.hover(halo.x, halo.y)
+    def _hover(self, x: int, y: int) -> tuple[str, Image.Image]:
+        """Hover, capture and OCR a point; return ``(normalized_text, image)``."""
+        self._client.hover(x, y)
         self._sleep(self._config.hover_wait)
         image = self._capture()
-        text = self._ocr(image, self._config.language, near=(halo.x, halo.y))
+        text = self._ocr(image, self._config.language, near=(x, y))
         normalized = normalize_name(text)
-        self._log(f"halo ({halo.x},{halo.y}) ocr={text!r}")
+        self._log(f"hover ({x},{y}) ocr={text!r}")
         if self._config.debug_dir is not None:
-            self._save_debug(image, halo)
+            self._save_debug(image, x, y)
         return normalized, image
 
     def _pause_on_combat(self, image: Image.Image) -> bool:
@@ -186,17 +181,8 @@ class HarvestRunner:
             input("Combat detected. Press Enter to resume...")
         return True
 
-    def _inspect(self, halo: Halo, names: set[str]) -> str:
-        """Hover a halo and classify it: ``available`` | ``depleted`` | ``other``."""
-        normalized, _image = self._hover(halo)
-        verdict = classify_tooltip(normalized, names)
-        self._log(f"halo ({halo.x},{halo.y}) verdict={verdict}")
-        if verdict == "available":
-            self._record_discovery(halo, normalized)
-        return verdict
-
-    def _record_discovery(self, halo: Halo, normalized_text: str) -> None:
-        """Fix the database: associate this halo's cell ``gfx_id`` with the OCR resource.
+    def _record_discovery(self, x: int, y: int, normalized_text: str) -> None:
+        """Fix the database: associate the cell under ``(x, y)`` with the OCR resource.
 
         Only runs when a grid mapper is supplied. A cell is skipped only when it is
         already runtime-verified (a ``cell_overrides`` entry); otherwise the OCR
@@ -204,7 +190,7 @@ class HarvestRunner:
         """
         if self._grid is None:
             return
-        cell_id = self._grid.pixel_to_cell(halo.x, halo.y)
+        cell_id = self._grid.pixel_to_cell(x, y)
         if cell_id is None or cell_id not in self._cells:
             return
         for map_id, gfx_id in self._cells[cell_id]:
@@ -247,19 +233,6 @@ class HarvestRunner:
                         cells.add(cell_id)
         return sorted(cells)
 
-    def _cell_item_at(self, halo: Halo) -> int | None:
-        """The resource_id of the cell a halo sits on (override first, else gfx)."""
-        if self._grid is None:
-            return None
-        cell_id = self._grid.pixel_to_cell(halo.x, halo.y)
-        if cell_id is None or cell_id not in self._cells:
-            return None
-        for map_id, gfx_id in self._cells[cell_id]:
-            item = self._resource_of(map_id, cell_id, gfx_id)
-            if item is not None:
-                return item
-        return None
-
     def sweep_resource(self, item_id: int, *, include_weak: bool = False) -> dict[str, int]:
         """Sweep every cell that can hold ``item_id`` — one visit per cell, one pass.
 
@@ -290,8 +263,8 @@ class HarvestRunner:
                 if not self._pause_on_combat(frame):
                     break
             x, y = self._grid.cell_to_pixel(cell_id)
-            halo = Halo(int(x), int(y), 1)
-            normalized, _image = self._hover(halo)
+            x, y = int(x), int(y)
+            normalized, _image = self._hover(x, y)
             # classify_tooltip is the harvest signal: available only on a resource
             # name or "Faucher" match; depleted, garbled (no tooltip rendered) or
             # empty -> skip, never click.
@@ -300,10 +273,10 @@ class HarvestRunner:
                 self._memory[cell_id] = "skipped"
                 self._log(f"cell {cell_id}: harvest not available -> will not go on it again")
                 continue
-            self._record_discovery(halo, normalized)
+            self._record_discovery(x, y, normalized)
             available += 1
             self._log(f"cell {cell_id}: harvest available -> clicking, will not go on it again")
-            self._client.click(int(x), int(y))
+            self._client.click(x, y)
             harvested += 1
             self._memory[cell_id] = "collected"
             self._sleep(self._rng.randint(*self._config.timeout))
@@ -320,22 +293,22 @@ class HarvestRunner:
         image.save(path)
         self._log(f"saved frame {path}")
 
-    def _save_debug(self, image: Image.Image, halo: Halo) -> None:
-        """Write the hovered tooltip box and the halo region to ``debug_dir``.
+    def _save_debug(self, image: Image.Image, x: int, y: int) -> None:
+        """Write the hovered tooltip box and the hovered region to ``debug_dir``.
 
-        The region crop is centred on the click point ``(halo.x, halo.y)`` so the
+        The region crop is centred on the click point ``(x, y)`` so the
         sprite can be compared against where the bot actually clicks.
         """
         directory = Path(self._config.debug_dir or ".")
         directory.mkdir(parents=True, exist_ok=True)
-        box = find_tooltip_box(image, near=(halo.x, halo.y))
+        box = find_tooltip_box(image, near=(x, y))
         if box is not None:
             x0, y0, x1, y1 = box
             crop = image.crop((max(0, x0 - 4), max(0, y0 - 4), x1 + 5, y1 + 5))
-            path = directory / f"halo_{halo.x}_{halo.y}_box.png"
+            path = directory / f"point_{x}_{y}_box.png"
         else:
             crop = image
-            path = directory / f"halo_{halo.x}_{halo.y}_full.png"
+            path = directory / f"point_{x}_{y}_full.png"
         crop.save(path)
         self._log(f"saved debug {path}")
 
@@ -344,80 +317,40 @@ class HarvestRunner:
         width, height = image.size
         region = image.crop(
             (
-                max(0, halo.x - radius),
-                max(0, halo.y - radius),
-                min(width, halo.x + radius),
-                min(height, halo.y + radius),
+                max(0, x - radius),
+                max(0, y - radius),
+                min(width, x + radius),
+                min(height, y + radius),
             )
         )
-        region_path = directory / f"halo_{halo.x}_{halo.y}_region.png"
+        region_path = directory / f"point_{x}_{y}_region.png"
         region.save(region_path)
         self._log(f"saved debug {region_path}")
 
     def run(self) -> dict[str, int]:
-        """Scan for the first available resource, clean up its whole area, then move
-        on to the next resources of the map until it is cleaned up too.
+        """Grid-sweep every resource the database lists on this map, one at a time.
 
-        Returns ``{"available": <n>, "harvested": <n>, "rounds": <n>}``.
+        The grid mapper turns each cell id into a window pixel, so targets come
+        from the database, not from screen scanning: no Y press, no halo
+        detection. ``sweep_resource`` hovers, OCRs and clicks each cell (pausing
+        on combat), and a cell visited in one sweep is never revisited.
+
+        Returns ``{"available": <n>, "harvested": <n>, "rounds": <n>}`` where
+        ``rounds`` counts the resources swept.
         """
         names = self._load_names()
         self._log(f"Harvest map ({self._config.map_x},{self._config.map_y}): {len(names)} resource names")
-        harvested = available = 0
-        rounds = 0
-        while self._config.max_rounds is None or rounds < self._config.max_rounds:
+        available = harvested = rounds = 0
+        for item_id in self._map_resource_ids():
+            if self._config.max_rounds is not None and rounds >= self._config.max_rounds:
+                self._log(f"Max rounds reached ({rounds}); stopping")
+                break
             rounds += 1
-            # Y is hold-to-reveal: the halos and the harvest cursor only exist
-            # while the key is held, so keep it down through the whole round —
-            # scan, hover, OCR and click — and release it in finally.
-            self._client.key_down("y")
-            try:
-                self._sleep(self._config.halo_wait)
-                image = self._capture()
-                self._save_frame(image, f"round_{rounds}")
-                if self._pause_on_combat(image):
-                    continue
-                halos = detect_halos(image, self._config.halo_threshold, self._config.halo_min_size)
-                harvested_one = False
-                for halo in halos:
-                    # A cell already visited this session is never revisited.
-                    if self._grid is not None:
-                        cell_id = self._grid.pixel_to_cell(halo.x, halo.y)
-                        if cell_id is not None and cell_id in self._memory:
-                            self._log(
-                                f"cell {cell_id}: already visited this session ({self._memory[cell_id]}) "
-                                "-> will not go on it again"
-                            )
-                            continue
-                    verdict = self._inspect(halo, names)
-                    if verdict == "available":
-                        item_id = self._cell_item_at(halo)
-                        if item_id is not None:
-                            # First resource encountered: clean up its whole area,
-                            # then move on to the next resources of the map.
-                            self._log(f"First resource detected: item {item_id}; sweeping its cells")
-                            result = self.sweep_resource(item_id)
-                            available += result["available"]
-                            harvested += result["harvested"]
-                            for other_id in self._map_resource_ids():
-                                if other_id == item_id:
-                                    continue
-                                self._log(f"Area cleaned up; moving to the next resource: item {other_id}")
-                                result = self.sweep_resource(other_id)
-                                available += result["available"]
-                                harvested += result["harvested"]
-                            self._log("Map cleaned up; move on to the next map")
-                            return {"available": available, "harvested": harvested, "rounds": rounds}
-                        self._log(f"Harvesting halo at ({halo.x},{halo.y})")
-                        self._client.click(halo.x, halo.y)
-                        harvested += 1
-                        harvested_one = True
-                        break
-                if not harvested_one:
-                    self._log("No available harvest resource found; stopping")
-                    break
-                self._sleep(self._rng.randint(*self._config.timeout))
-            finally:
-                self._client.key_up("y")
+            self._log(f"Sweeping resource: item {item_id}")
+            result = self.sweep_resource(item_id)
+            available += result["available"]
+            harvested += result["harvested"]
+        self._log("Map cleaned up; move on to the next map")
         return {"available": available, "harvested": harvested, "rounds": rounds}
 
     def _map_resource_ids(self) -> list[int]:
@@ -429,10 +362,6 @@ class HarvestRunner:
 
 class _HarvestClient(Protocol):
     """Structural type: the client actions the harvest loop needs."""
-
-    def key_down(self, key: str) -> None: ...
-
-    def key_up(self, key: str) -> None: ...
 
     def hover(self, x: int, y: int) -> tuple[int, int]: ...
 

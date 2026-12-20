@@ -27,7 +27,6 @@ from __future__ import annotations
 import csv
 import re
 import sqlite3
-from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -39,7 +38,6 @@ __all__ = [
     "ResourceInfo",
     "ResourceSummary",
     "apply_gfx_overrides",
-    "build_gfx_worklist",
 ]
 
 
@@ -74,83 +72,6 @@ class ResourceSummary:
     name_fr: str | None
     cells: tuple[int, ...]
     verified: bool = False
-
-
-def _count_jaccard(a: Mapping[int, int], b: Mapping[int, int]) -> float:
-    """Generalized Jaccard over per-sub-area counts: 1.0 iff the distributions match."""
-    keys = a.keys() | b.keys()
-    inter = sum(min(a.get(k, 0), b.get(k, 0)) for k in keys)
-    union = sum(max(a.get(k, 0), b.get(k, 0)) for k in keys)
-    return inter / union if union else 0.0
-
-
-def _observed_distributions(db_path: str | Path) -> dict[int, dict[int, int]]:
-    """gfxId -> {subAreaId: interactive count}, over maps with a real sub-area."""
-    sql = (
-        "SELECT i.gfx_id, m.sub_area_id, COUNT(*) FROM interactions i "
-        "JOIN maps m ON m.map_id = i.map_id "
-        "WHERE i.gfx_id IS NOT NULL AND m.sub_area_id > 0 "
-        "GROUP BY i.gfx_id, m.sub_area_id"
-    )
-    with sqlite3.connect(db_path) as conn:
-        rows = conn.execute(sql).fetchall()
-    observed: dict[int, dict[int, int]] = {}
-    for gfx, sub, cnt in rows:
-        observed.setdefault(int(gfx), {})[int(sub)] = int(cnt)
-    return observed
-
-
-def _expected_distributions(db_path: str | Path) -> dict[int, dict[int, int]]:
-    """itemId -> {subAreaId: node count} from resource_subarea_counts."""
-    with sqlite3.connect(db_path) as conn:
-        rows = conn.execute(
-            "SELECT item_id, sub_area_id, count FROM resource_subarea_counts"
-        ).fetchall()
-    expected: dict[int, dict[int, int]] = {}
-    for item, sub, cnt in rows:
-        expected.setdefault(int(item), {})[int(sub)] = int(cnt)
-    return expected
-
-
-def build_gfx_worklist(db_path: str | Path, out_path: str | Path) -> int:
-    """Write the CSV of gfxIds to label by hand, one row per gfxId the client uses.
-
-    Each row carries the matcher's best guess (so only the wrong ones need editing) and an
-    empty ``label_item_id`` column to fill in. :func:`apply_gfx_overrides` loads the rows
-    you filled. Returns the number of rows written.
-    """
-    observed = _observed_distributions(db_path)
-    expected = _expected_distributions(db_path)
-    with sqlite3.connect(db_path) as conn:
-        names = {
-            int(i): (name_en, name_fr)
-            for i, name_en, name_fr in conn.execute(
-                "SELECT item_id, name_en, name_fr FROM resources"
-            )
-        }
-    with open(out_path, "w", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(
-            [
-                "gfx_id",
-                "nodes",
-                "sub_areas",
-                "guess_item_id",
-                "guess_name",
-                "guess_score",
-                "label_item_id",
-            ]
-        )
-        for gfx, obs in sorted(observed.items()):
-            ranked = sorted(
-                ((item, _count_jaccard(obs, exp)) for item, exp in expected.items()),
-                key=lambda e: -e[1],
-            )
-            item, score = ranked[0] if ranked else (None, 0.0)
-            name = names.get(item, (None, None))[1] or names.get(item, (None, None))[0] or ""
-            nodes = sum(obs.values())
-            writer.writerow([gfx, nodes, len(obs), item or "", name, f"{score:.2f}", ""])
-    return len(observed)
 
 
 def apply_gfx_overrides(db_path: str | Path, csv_path: str | Path) -> int:

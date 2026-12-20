@@ -36,7 +36,7 @@ pixel, hovers, OCRs the tooltip, and classifies it.
 
 ```mermaid
 flowchart TD
-    A[Bot on map x,y] --> B[Scan halos: first available resource]
+    A[Bot on map x,y] --> B[List the map's resources from the DB (sorted)]
     B --> C[sweep its cells: one visit each]
     C --> D{cell already visited<br/>this session?}
     D -- yes --> E[log: will not go on it again]

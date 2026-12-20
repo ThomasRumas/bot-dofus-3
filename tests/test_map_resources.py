@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import csv
 import sqlite3
 from pathlib import Path
 
@@ -11,7 +10,6 @@ import pytest
 from bot_dofus_3.services.map_resources import (
     ResourceDatabase,
     apply_gfx_overrides,
-    build_gfx_worklist,
 )
 
 
@@ -168,25 +166,10 @@ def make_label_db(path: Path) -> None:
         )
 
 
-def test_worklist_lists_every_gfx_with_a_guess(tmp_path: Path) -> None:
-    path = tmp_path / "m.sqlite"
-    make_label_db(path)
-    csv_path = tmp_path / "labels.csv"
-    assert build_gfx_worklist(path, csv_path) == 2
-    with open(csv_path, newline="") as f:
-        rows = list(csv.DictReader(f))
-    assert sorted(int(r["gfx_id"]) for r in rows) == [1, 2]
-    guess = {int(r["gfx_id"]): r for r in rows}
-    assert guess[1]["guess_item_id"] == "100"
-    assert guess[1]["guess_name"] == "Blé"
-    assert guess[1]["nodes"] == "2" and guess[1]["label_item_id"] == ""
-
-
 def test_overrides_win_over_the_match_and_add_nothing_for_unlabelled(tmp_path: Path) -> None:
     path = tmp_path / "m.sqlite"
     make_label_db(path)
     csv_path = tmp_path / "labels.csv"
-    build_gfx_worklist(path, csv_path)
     with open(csv_path, "w", newline="") as f:
         f.write("gfx_id,nodes,sub_areas,guess_item_id,guess_name,guess_score,label_item_id\n")
         f.write("1,2,1,100,Blé,1.00,\n")  # left to the matcher

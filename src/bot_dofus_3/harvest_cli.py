@@ -4,12 +4,13 @@ Position your character on the target map in Dofus, then run::
 
     uv run python -m bot_dofus_3.harvest_cli --x 6 --y -29
 
-The bot focuses Dofus, presses ``Y`` to reveal the interactive halos, hovers each
-halo, OCRs the tooltip, and clicks when the resource matches the map's harvest
-list and is not "Epuisé". Clicking makes the player walk over and harvest
-automatically. Harvests are separated by a configurable timeout.
+The bot focuses Dofus and sweeps the map's resources through the grid: every cell
+the database lists for each resource is hovered, its tooltip OCR'd, and the cell
+clicked when the resource matches the map's harvest list and is not "Epuisé".
+Clicking makes the player walk over and harvest automatically. Harvests are
+separated by a configurable timeout, and a combat pause interrupts the sweep.
 
-As the bot works it also fixes the database: each available halo whose cell resource
+As the bot works it also fixes the database: each available cell whose resource
 is still unknown is OCR'd, resolved to an item and recorded into ``cell_overrides``.
 """
 

@@ -27,7 +27,7 @@ the answer is a chain:
 flowchart TB
     subgraph prep["Docker data-prep job (docker/run-data-job.sh) — results on a volume, not in the image"]
         EX["map-extractor (.NET): client bundles"] --> DB["map_resources.sqlite"]
-        FE["fetch_dofus_maps.py"] --> CACHE["dofus_maps_harvest.json + resources.json"]
+        FE["fetch_dofus_maps.py"] --> CACHE["dofus_maps_*.json (harvest, resources, worldmaps, tiles) + icons"]
         DB --> RES["build_gfx_mapping.py: observations → candidates → resolution"]
         CACHE --> RES
         RES --> GM["gfx_observations + gfx_resource_candidates + gfx_resource_mapping + gfx_mapping_conflicts"]
@@ -197,9 +197,9 @@ refines the same global knowledge base:
 
 - **Runtime / hand confirmations (authoritative, exact).** `cell_overrides(map_id, cell_id, gfx_id,
   item_id, source)` — what the bot saw in game (OCR of the harvest tooltip), written by
-  `ResourceDatabase.record_cell_resource`. `gfx_overrides(gfx_id, item_id)` — hand labels from
-  the worklist CSV (`apply_gfx_overrides`). A confirmation for a specific cell outranks every
-  gfx-level association.
+  `ResourceDatabase.record_cell_resource`. `gfx_overrides(gfx_id, item_id)` — hand labels,
+  applied by `apply_gfx_overrides` or written by the studio's validate. A confirmation for a
+  specific cell outranks every gfx-level association.
 - **Dofus Maps per-map inference (map-level, inferred).** For every coordinate present in both
   datasets, the deduplicated graphic counts are matched against the dofus-maps resource counts
   with the Hungarian algorithm; only pairs whose counts match exactly become observations.
@@ -236,45 +236,13 @@ The steps after extraction are all idempotent. The primary pipeline is what the 
 (section 6); locally with `uv`:
 
 ```bash
-uv run python scripts/fetch_dofus_maps.py        # dofus-maps cache (harvest + resources)
-uv run python scripts/build_gfx_mapping.py       # observations + candidates + mapping + conflicts + report CSVs
+uv run python scripts/fetch_dofus_maps.py        # dofus-maps cache (4 JSONs) + marker icons
+uv run python scripts/build_gfx_mapping.py       # observations + candidates + mapping + conflicts (stdout summary)
 ```
 
-The hand-label flow still works as a refinement of the ambiguous graphics:
-
-```bash
-uv run python - <<'PY'
-from bot_dofus_3.services.map_resources import build_gfx_worklist, apply_gfx_overrides
-build_gfx_worklist("data/map_resources.sqlite", "data/gfx_worklist.csv")
-# edit data/gfx_worklist.csv, then:
-apply_gfx_overrides("data/map_resources.sqlite", "data/gfx_worklist.csv")
-PY
-```
-
-### The sprite sheet, for labelling by eye
-
-`tools/sprite-export` (C#, AssetsTools.NET + AssetsTools.NET.Texture) decodes the client's
-compressed textures (DXT/BC/ASTC) into PNGs, and writes a map graphic only when it comes from
-the bundle of its own id range (`mapgfx_1x_600` holds 600..699), because those bundles also
-carry unrelated sprites with the same numbers:
-
-```bash
-sqlite3 data/map_resources.sqlite "select distinct gfx_id from interactions" > /tmp/gfx_ids.txt
-./tools/sprite-export/bin/Release/net8.0/sprite-export "<client>/DofusContent/Content" data/sprites /tmp/gfx_ids.txt
-# item icons: the icon_id of every harvestable, written to data/sprites/items
-uv run python tools/sprite-export/build_page.py data/map_resources.sqlite data/sprites data/sprites/index.html
-```
-
-`data/sprites/index.html` lists every gfx id with its sprite (or "no png"), its node and
-sub-area counts, the resolved mapping's best candidate + that item's icon, and a field to type the resource
-(id or name, type-ahead). "Download labels.csv" gives a `gfx_id,item_id` file that
-:func:`apply_gfx_overrides` loads directly; "keep my labels" holds the entries in the browser
-between reloads.
-
-> Only **24 of the 223** map graphics are in the downloaded `Map/Textures/1x` set: 10 range
-> bundles are absent from this install (`2400`…`2900`, `5200`, `5800`, `5900`, `6900`), so the
-> launcher's **Repair** is what brings the rest. Until then, label the row by what the node
-> looks like in game (the guess icon next to it is the candidate).
+Hand labels refine the ambiguous graphics: the studio's validate writes `gfx_overrides`
+(and `gfx_manual_associations`); `apply_gfx_overrides(db_path, labels_path)` applies a
+labels file directly.
 
 ---
 
@@ -296,10 +264,10 @@ between reloads.
 `(x, y)` is not unique (instance/dungeon maps share coordinates, many at `(0, 0)`), hence the
 optional `world_map` and the `map_id` in the results.
 
-The bot's harvest loop: arrive at a map → `get_resource_summary` (composition + resolved statuses)
-→ a quick visual check narrows the group (tree vs ore) → target the node and OCR the harvest
-tooltip → `record_cell_resource` writes the confirmed resource. The database self-fills as it
-plays; every ambiguous cell resolves the first time it is harvested.
+The bot's harvest loop: arrive at a map → `get_resource_summary` (composition + resolved
+statuses) → grid-sweep the cells of each listed resource (hover, OCR the harvest tooltip,
+classify) → `record_cell_resource` writes the confirmed resource. The database self-fills as
+it plays; every ambiguous cell resolves the first time it is harvested.
 
 ---
 
@@ -320,8 +288,8 @@ The entrypoint runs three idempotent steps into `$DATA_DIR` (default `/data`):
 | Step | Tool | Output |
 | --- | --- | --- |
 | 1. extract the client database | `map-extractor` (.NET, pre-built in the image) | `map_resources.sqlite` |
-| 2. fetch the dofus-maps cache | `scripts/fetch_dofus_maps.py` | `dofus_maps_harvest.json`, `dofus_maps_resources.json` |
-| 3. resolve the mapping | `scripts/build_gfx_mapping.py` | `gfx_observations` / `gfx_resource_candidates` / `gfx_resource_mapping` / `gfx_mapping_conflicts` tables, `gfx_resolution_report.csv` + `gfx_resolution_conflicts.csv` |
+| 2. fetch the dofus-maps cache | `scripts/fetch_dofus_maps.py` | `dofus_maps_harvest.json`, `dofus_maps_resources.json`, `dofus_maps_worldmaps.json`, `dofus_maps_tiles.json`, `maps/icons/{items,hints}` |
+| 3. resolve the mapping | `scripts/build_gfx_mapping.py` | `gfx_observations` / `gfx_resource_candidates` / `gfx_resource_mapping` / `gfx_mapping_conflicts` tables (results stay in the database; stdout summary only) |
 
 `DOFUS_CONTENT` (the client `Content` dir) and `DATA_DIR` are env vars; the entrypoint auto-detects
 `/dofus/Content` or `/dofus/DofusContent/Content` when `DOFUS_CONTENT` is unset. Re-run
@@ -332,8 +300,9 @@ The entrypoint runs three idempotent steps into `$DATA_DIR` (default `/data`):
 ## 7. Open questions / TODO
 
 - **Labels are per client version.** The 223 gfxIds and the labels must be redone when Ankama
-  renames graphics; `gfx_overrides` is the file to keep, and `data/` is gitignored, so keep a
-  copy of the labelled CSV if the labels matter to you.
+  renames graphics; the labels live in the database tables (`gfx_overrides`,
+  `gfx_manual_associations`), and `data/` is gitignored, so keep a backup of the database
+  if the labels matter to you.
 - **Map geometry is not extracted** (walkable cells, altitudes, portals from `cellsData`): the
   bot sees it live in-game. `cellsData` carries `cell_number, speed, map_change_data, move_zone,
   linked_zone, mov, los, farm_cell, visible, havenbag_cell, altitude, red, blue, arrow` per

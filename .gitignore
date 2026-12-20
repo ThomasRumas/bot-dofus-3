@@ -24,3 +24,7 @@ wheels/
 # .NET build artifacts (tools/map-extractor)
 tools/map-extractor/bin/
 tools/map-extractor/obj/
+
+.playwright-cli
+
+.agents

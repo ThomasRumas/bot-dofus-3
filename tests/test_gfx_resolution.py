@@ -16,7 +16,7 @@ from bot_dofus_3.services.gfx_resolution import (
     aggregate_candidates,
     build_observations,
     resolve,
-    resolve_report,
+    resolve_summary,
 )
 
 
@@ -295,7 +295,7 @@ def test_double_build_is_idempotent(tmp_path: Path) -> None:
     }
 
 
-def test_resolve_report_writes_csvs_and_totals(tmp_path: Path) -> None:
+def test_resolve_summary_returns_totals_and_writes_no_csv(tmp_path: Path) -> None:
     path = tmp_path / "db.sqlite"
     make_db(
         path,
@@ -304,12 +304,10 @@ def test_resolve_report_writes_csvs_and_totals(tmp_path: Path) -> None:
     )
     write_dofus(tmp_path / "harvest.json", [[5, 5, 500, 1, 0], [6, 6, 500, 1, 0], [7, 7, 500, 1, 0]])
 
-    report = tmp_path / "report.csv"
-    conflicts = tmp_path / "conflicts.csv"
-    summary = resolve_report(path, report, tmp_path / "harvest.json", conflicts)
+    summary = resolve_summary(path, tmp_path / "harvest.json")
 
     assert summary["confirmed"] + summary["probable"] + summary["unknown"] == 1
     assert summary["maps_compared"] == 3
     assert summary["maps_aligned"] == 3
-    assert report.exists() and conflicts.exists()
-    assert report.read_text().splitlines()[0].startswith("gfx_id,item_id,status")
+    # results stay in the DB; no CSV report is written
+    assert not list(tmp_path.glob("*.csv"))

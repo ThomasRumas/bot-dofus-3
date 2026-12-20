@@ -12,12 +12,13 @@ This is an early-stage research project. What works today:
 
 - **Interaction.** Moving the character (cardinal directions), clicking on the screen, and
   bringing the Dofus window into focus.
-- **Vision.** Halo detection (the `Y` overlay), tooltip OCR, and combat detection
+- **Vision.** Tooltip OCR (hover tooltips, box isolation) and combat detection
   (red/blue positioning cells).
-- **Harvest.** A one-map loop that sticks to one resource, sweeps every cell that can
-  hold it **once** (session-only memory — a visited cell is never revisited), harvests
-  the available ones, then moves on to the next resource of the map, and fixes the
-  resource database as it goes. A fight pauses the bot until you resume.
+- **Harvest.** A one-map loop that sticks to one resource and grid-sweeps every cell the
+  database lists for it **once** (targets come from the DB via the grid mapper — no
+  screen scanning; session-only memory — a visited cell is never revisited),
+  harvests the available ones, then moves on to the next resource of the map, and fixes
+  the resource database as it goes. A fight pauses the bot until you resume.
 - **Isometric grid mapper.** Resolution-independent `cell_id` <-> window pixels.
 
 What is **not** done yet: multi-map routing is config-driven only (no autonomous navigation).
@@ -36,7 +37,6 @@ The code is split into small, testable services under `src/bot_dofus_3/services/
 | `farm` | The config-driven farming loop. |
 | `grid` | Resolution-independent isometric `cell_id` <-> pixel mapper. |
 | `combat` | Detects an in-progress fight (red/blue positioning cells). |
-| `halo` | Detects the white interactive halos (the `Y` overlay). |
 | `ocr` | Tooltip isolation, OCR and name normalisation. |
 | `harvest` | The one-map harvest loop / resource sweep. |
 | `map_resources` | The harvested map resource database (gfx/cell -> resource). |
@@ -76,9 +76,11 @@ that join, so it is reconstructed locally. The whole data job runs in **Docker**
 That builds the image and runs three idempotent steps into `./data`:
 
 1. **extract** the client database (`map_resources.sqlite`),
-2. **fetch** the dofus-maps cache (`dofus_maps_harvest.json`, `dofus_maps_resources.json`),
+2. **fetch** the dofus-maps cache (`dofus_maps_harvest.json`, `dofus_maps_resources.json`,
+   `dofus_maps_worldmaps.json`, `dofus_maps_tiles.json`) and the marker icons (`maps/icons/`),
 3. **resolve** the global gfx → resource mapping (`gfx_observations`, `gfx_resource_candidates`,
-   `gfx_resource_mapping`, `gfx_mapping_conflicts` tables + report CSVs): every map comparison
+   `gfx_resource_mapping`, `gfx_mapping_conflicts` tables — results stay in the database,
+    only a stdout summary is printed): every map comparison
    contributes evidence to one global knowledge base, and each association gets a status
    (CONFIRMED / PROBABLE / AMBIGUOUS / EXCEPTION / CANDIDATE / UNKNOWN) with confidence.
    Superseded guess tables (`gfx_resources`, `cell_noise`, `dofus_guess`, `gfx_mapping`,
@@ -115,7 +117,8 @@ uv run python -m bot_dofus_3.harvest_cli --x 6 --y -29
 
 Options:
 
-- `--debug` — save each hovered tooltip crop to `data/debug`.
+- `--debug` — save each hovered tooltip crop (`point_<x>_<y>_box/full/region.png`) and each
+  pre-click frame (`frame_cell_<id>.png`) to `data/debug`.
 - `--resource ITEM_ID` — sweep only that resource: visits every cell the DB lists for it
   (any resolution status — weak associations included, since you asked for it), starting
   from the first cell (deterministic completeness check).
@@ -140,18 +143,24 @@ uv run ty          # type checker
 
 ## GFX Mapping Administration Studio
 
-A local web interface for identifying `GFX_ID → RESOURCE_ID` associations by eye:
-unresolved queue with sprite previews, ranked candidates, a searchable resource selector,
-validate/reject/ambiguous actions with keyboard shortcuts, conflicts, validation history
-and statistics. Administrator decisions are stored as manual evidence and incorporated by
-the resolution pipeline on every rebuild.
+A local web interface for the human side of `GFX_ID → RESOURCE_ID` validation, trimmed to
+three screens:
+
+- **Dashboard** — the harvest resources (the 86 Dofus Maps lists) with their gfx
+  associations, tiered confidence and status.
+- **Review** — pick a resource, filter by region, list the maps that reference it, and
+  confirm cells on the map grid: confirming a cell validates its `gfx_id → RESOURCE_ID`
+  association globally.
+- **Map viewer** — a dofus-maps tile viewer with per-resource harvest overlays.
+
+Administrator decisions are stored as manual evidence (`gfx_manual_associations`) and
+re-applied by the tier scorer on every rebuild.
 
 ```bash
-uv run python scripts/build_asset_inventory.py   # once: asset metadata + thumbnails from the client
 uv run python -m bot_dofus_3.studio              # http://127.0.0.1:8000
 ```
 
-See `docs/studio.md` for the data model, workflow and limits.
+See `docs/studio.md` for the data model, confidence tiers and limits.
 
 ## Disclaimer
 

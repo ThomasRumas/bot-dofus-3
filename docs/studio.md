@@ -4,7 +4,7 @@ A local web tool for **human-assisted** identification of Dofus `GFX_ID → RESO
 associations. It reuses the existing resolution pipeline (`services/gfx_resolution.py`) —
 it does not duplicate the mapping system — and adds a manual-validation layer on top:
 administrator decisions become first-class evidence that the pipeline incorporates on
-every rebuild.
+every rebuild. The studio is three screens: dashboard, review and map viewer.
 
 ## Run it
 
@@ -12,31 +12,52 @@ every rebuild.
 uv run python -m bot_dofus_3.studio          # http://127.0.0.1:8000
 ```
 
-Options: `--db`, `--sprites`, `--assets-db`, `--dofus-maps`, `--dofus-resources`,
-`--host`, `--port`. On startup the studio migrates the database in place (idempotent):
-adds the `source` column to `gfx_resource_mapping` and creates the manual tables.
-
-Build the asset inventory once (metadata + thumbnails from the Unity client):
-
-```bash
-uv run python scripts/build_asset_inventory.py    # needs the client Content dir (DOFUS_CONTENT)
-```
+Options: `--db`, `--dofus-maps`, `--dofus-resources`, `--host`, `--port`. On startup the
+studio migrates the database in place (idempotent): adds the `source` column to
+`gfx_resource_mapping` and creates the manual tables. The dofus-maps cache (4 JSONs) and
+the marker icons (`data/maps/icons/`) are produced by the data job
+(`scripts/fetch_dofus_maps.py`); the viewer streams terrain tiles on demand.
 
 ## Screens
 
 | Screen | Purpose |
 | --- | --- |
-| Dashboard | totals, status distribution, recent decisions |
-| **GFX Mapping** (primary) | unresolved queue + workspace: sprite preview, ranked candidates, evidence, resource selector, validate/reject/ambiguous actions |
-| Asset Browser | searchable inventory (Texture2D, Sprite, …) with thumbnails, grid/list views, pagination |
-| Resource Browser | harvestable resources: icon, category, gfx associations, confidence |
-| Conflicts | every recorded contradiction with its reason |
-| Validation History | every admin decision with old → new status |
-| Statistics | status/source breakdown, duplicate resource names |
+| Dashboard | one row per harvest resource (the 86 Dofus Maps lists): name, level, job, icon, total, and its gfx associations with status + confidence |
+| Review | resource selector → region filter → maps that reference the resource → map cell grid; clicking a cell confirms its `gfx → resource` association |
+| Map viewer | dofus-maps tile viewer (Leaflet): world selector, per-resource harvest overlays, job filter, map-at lookup |
 
-Keyboard shortcuts in the GFX workspace: `j`/`k` navigate the list, `n`/`p` jump to the
-next/previous unresolved gfx, `v` validate, `r` reject, `a` mark ambiguous, `/` quick
-search. Filters and view preferences persist in the browser (localStorage).
+Review grid colours: green = verified cell (runtime override or globally-confirmed gfx),
+yellow = mapped resource, blue = farm cell. Confirming a cell validates its interactive gfx
+**globally** (`gfx_id → RESOURCE_ID`), not per cell: it writes `gfx_manual_associations` +
+history, syncs `gfx_overrides`, then rebuilds the observations and re-scores every gfx.
+
+## Confidence tiers
+
+`studio/confidence.py` is the single source of truth for gfx → resource confidence.
+Evidence is ranked in descending tier order and combined with fixed weights:
+
+| Tier | Evidence | Weight |
+| --- | --- | --- |
+| T1 | Bot confirmation by cells (runtime `cell_overrides`, OCR) | 4 |
+| T2 | Bot global gfx association (runtime on ≥ 2 distinct maps) | 3 |
+| T3 | Human validation (manual VALIDATED + hand labels) | 3 |
+| T4 | Dofus Maps validation (exact per-coordinate counts) | 2 |
+| T5 | Hungarian validation (count-match inference) | 1 |
+
+`score` = weighted evidence sum; `confidence = score / (score + 5)`, capped at 1.
+Status follows the highest tier present:
+
+- manual **AMBIGUOUS** → `AMBIGUOUS`;
+- T1 or T3 present → `CONFIRMED`;
+- T2 or T4 present → `PROBABLE`;
+- otherwise → `CANDIDATE`; no candidates → `UNKNOWN`.
+
+A manual **REJECTED** decision removes that item from the ranking. `score_all` rewrites
+`gfx_resource_mapping`, so the bot and the studio read the same table.
+
+The data pipeline's `scripts/build_gfx_mapping.py` resolves with `gfx_resolution`'s own
+status rules (which also produce `EXCEPTION`); the studio re-scores with the tier scorer.
+Both write `gfx_resource_mapping` and both re-apply the manual decisions.
 
 ## Data model
 
@@ -50,54 +71,17 @@ The studio writes three things, all transactional:
 - `gfx_overrides` — the legacy hand-label channel, kept in sync on validate so the
   pipeline's exact-evidence path picks decisions up without changes.
 
-On every decision the pipeline is rebuilt (`build_observations → aggregate_candidates →
-resolve`, ~4 s on the full database): statistics, candidate rankings, conflicts and the
-unresolved queue are recalculated globally. `resolve()` re-applies manual state:
-
-- **VALIDATED** → the mapping becomes `CONFIRMED` with `source = 'manual'`; the primary
-  association (highest confidence) drives the mapping row, all validated pairs persist.
-- **REJECTED** → the candidate is excluded from the ranking.
-- **AMBIGUOUS** → the status is forced to `AMBIGUOUS`, `source = 'manual'`.
-- A decision contradicting the automatic resolution is recorded as a
-  `manual_superseded` conflict — never silently overwritten.
-
-Manual validation stays a separate evidence type: automatic inference (`auto`) and admin
-decisions (`manual`) are distinguishable everywhere, and re-running
-`scripts/build_gfx_mapping.py` preserves them.
-
-## Asset inventory
-
-`tools/asset-inventory` scans the client bundles and writes `data/assets/assets.sqlite`
-(metadata only — binaries stay separate) plus ≤256 px thumbnails under `data/assets/thumbs`.
-The client yields **Texture2D, Sprite, GameObject (prefab), Material and Mesh** assets
-(~233 k); meshes/prefabs/materials are metadata only (no 3D extraction). Only textures
-named with a map gfx id or a harvestable icon id get thumbnails; the rest are metadata.
-
-### Where the harvest graphics live
-
-A harvest node's graphic is the texture **named with its gfx id**. It is found in two
-places under `Map/Textures`:
-
-- `Map/Textures/1x/mapgfx_1x_<range>` — the node texture, named `<gfx_id>` (e.g. gfx 650
-  is texture `650` inside `mapgfx_1x_600`). This is what `tools/sprite-export` extracts to
-  `data/sprites/gfx/<id>.png` (full resolution, range-validated).
-- `Map/Textures/Effects/mapeffects_assets_masks-<id>` — some gfx ids are **Effects masks**
-  instead (e.g. gfx 206). `sprite-export` never scans these, so the studio's gfx preview
-  falls back to the inventory thumbnail when no extracted sprite exists.
-
-Coverage is limited by the client install: of the 223 harvest gfx ids, **43 have a local
-texture** (24 mapgfx + 19 Effects masks); the other 180 are not in the downloaded content
-(range bundles absent — the Ankama launcher's **Repair** fetches them). A gfx id that also
-matches a Picto icon number is a coincidence, not the node graphic, and is ignored.
+On every decision the observations are rebuilt and every gfx is re-scored
+(`build_observations → confidence.score_all`), so the dashboard, the review grid and the
+ranking reflect the manual evidence immediately. Manual decisions are re-applied from
+`gfx_manual_associations` on every rebuild — automatic inference (`auto`) and admin
+decisions stay distinguishable, and re-running `scripts/build_gfx_mapping.py` preserves
+them.
 
 ## Limits
 
-- Mesh/3D preview, SpriteAtlas content extraction: not implemented (no such assets in the
-  client scan).
-- The inventory scan covers `Map/Textures`, `Map/Data`, `Picto`, `Characters/Bones`,
-  `Characters/Vfx`, `Data`; extend `--dirs` for more. The client ships almost no 3D
-  geometry: 6 meshes + ~2,000 prefabs/materials, all combat-effect visuals in
-  `Characters/Vfx` — harvest graphics are textures, so 3D preview has nothing to show
-  for resource mapping.
-- Re-validating after a client update: labels are per client version, same caveat as the
-  hand-label CSV flow.
+- The map viewer streams terrain tiles from dofus-maps.com; it needs network access (the
+  cached JSONs + icons are local, tiles are not downloaded).
+- Resource association is evidence-based: the studio validates gfx-level associations, and
+  the bot's in-game OCR confirmations (`cell_overrides`) remain the authoritative per-cell
+  source — a shared-graphic cell resolves the first time it is harvested.
