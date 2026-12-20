@@ -1,0 +1,124 @@
+- generic:
+  - main:
+    - generic [ref=e1]:
+      - complementary [ref=e2]:
+        - generic [ref=e3]:
+          - link "Dashboard" [ref=e4] [cursor=pointer]:
+            - /url: "#/dashboard"
+          - link "Review" [ref=e5] [cursor=pointer]:
+            - /url: "#/review"
+        - generic [ref=e6]: Harvest resources (86)
+        - generic [ref=e7]:
+          - group [ref=e8]:
+            - generic [ref=e9] [cursor=pointer]:
+              - strong [ref=e10]: Alchimiste
+              - text: 13 resources
+          - group [ref=e11]:
+            - generic [ref=e12] [cursor=pointer]:
+              - strong [ref=e13]: Bûcheron
+              - text: 20 resources
+          - group [ref=e14]:
+            - generic [ref=e15] [cursor=pointer]:
+              - strong [ref=e16]: Mineur
+              - text: 16 resources
+          - group [ref=e17]:
+            - generic [ref=e18] [cursor=pointer]:
+              - strong [ref=e19]: Paysan
+              - text: 13 resources
+          - group [ref=e20]:
+            - generic [ref=e21] [cursor=pointer]:
+              - strong [ref=e22]: Puits
+              - text: 1 resources
+            - generic [ref=e39] [cursor=pointer]:
+              - checkbox "Eau Potable lv 1" [checked] [active] [ref=e40]
+              - generic [ref=e41]: Eau Potable
+              - generic [ref=e42]: lv 1
+          - group [ref=e23]:
+            - generic [ref=e24] [cursor=pointer]:
+              - strong [ref=e25]: Pêcheur
+              - text: 23 resources
+      - generic [ref=e26]:
+        - generic:
+          - generic:
+            - button "Marker" [ref=e43] [cursor=pointer]
+            - button "Marker" [ref=e44] [cursor=pointer]
+            - button "Marker" [ref=e45] [cursor=pointer]
+            - button "Marker" [ref=e46] [cursor=pointer]
+            - button "Marker" [ref=e47] [cursor=pointer]
+            - button "Marker" [ref=e48] [cursor=pointer]
+            - button "Marker" [ref=e49] [cursor=pointer]
+            - button "Marker" [ref=e50] [cursor=pointer]
+            - button "Marker" [ref=e51] [cursor=pointer]
+            - button "Marker" [ref=e52] [cursor=pointer]
+            - button "Marker" [ref=e53] [cursor=pointer]
+            - button "Marker" [ref=e54] [cursor=pointer]
+            - button "Marker" [ref=e55] [cursor=pointer]
+            - button "Marker" [ref=e56] [cursor=pointer]
+            - button "Marker" [ref=e57] [cursor=pointer]
+            - button "Marker" [ref=e58] [cursor=pointer]
+            - button "Marker" [ref=e59] [cursor=pointer]
+            - button "Marker" [ref=e60] [cursor=pointer]
+            - button "Marker" [ref=e61] [cursor=pointer]
+            - button "Marker" [ref=e62] [cursor=pointer]
+            - button "Marker" [ref=e63] [cursor=pointer]
+            - button "Marker" [ref=e64] [cursor=pointer]
+            - button "Marker" [ref=e65] [cursor=pointer]
+            - button "Marker" [ref=e66] [cursor=pointer]
+            - button "Marker" [ref=e67] [cursor=pointer]
+            - button "Marker" [ref=e68] [cursor=pointer]
+            - button "Marker" [ref=e69] [cursor=pointer]
+            - button "Marker" [ref=e70] [cursor=pointer]
+            - button "Marker" [ref=e71] [cursor=pointer]
+            - button "Marker" [ref=e72] [cursor=pointer]
+            - button "Marker" [ref=e73] [cursor=pointer]
+            - button "Marker" [ref=e74] [cursor=pointer]
+            - button "Marker" [ref=e75] [cursor=pointer]
+            - button "Marker" [ref=e76] [cursor=pointer]
+            - button "Marker" [ref=e77] [cursor=pointer]
+            - button "Marker" [ref=e78] [cursor=pointer]
+            - button "Marker" [ref=e79] [cursor=pointer]
+            - button "Marker" [ref=e80] [cursor=pointer]
+            - button "Marker" [ref=e81] [cursor=pointer]
+            - button "Marker" [ref=e82] [cursor=pointer]
+            - button "Marker" [ref=e83] [cursor=pointer]
+        - generic:
+          - generic [ref=e27]:
+            - button "Zoom in" [ref=e28] [cursor=pointer]: +
+            - button "Zoom out" [ref=e29] [cursor=pointer]: −
+          - link "Leaflet" [ref=e31] [cursor=pointer]:
+            - /url: https://leafletjs.com
+      - combobox [ref=e37]:
+        - option "Monde des Douze" [selected]
+        - option "Incarnam"
+        - option "Souterrain d'Astrub"
+        - option "Canaux Méphitiques"
+        - option "Entrailles de Brâkmar"
+        - option "Village de la Canopée"
+        - option "Château de Harebourg"
+        - option "Enutrosor"
+        - option "Srambad"
+        - option "Xélorium"
+        - option "Ecaflipus"
+        - option "Profondeurs de Sufokia"
+        - option "Pyramide Maudite"
+        - option "Épaves Silencieuses"
+        - option "Île de Pwâk"
+        - option "Crocuzko"
+        - option "Blessures de Guerre"
+        - option "Royaume Corrompu"
+        - option "Désert de Misère"
+        - option "Galère de Servitude"
+        - option "Wukin et Wukang"
+        - option "Cauchemar"
+        - option "Galeries d'Ereboria"
+        - option "Caverne des Fungus"
+        - option "Base Abyssale"
+        - option "Osavora"
+        - option "Dimension Obscure"
+        - option "Sanctuaire des Dragoeufs"
+        - option "Gouffre du Gigalodon"
+        - option "Village des Brigandins"
+        - option "Domaine de Draconiros"
+        - option "Sanctuaire des Jardins éternels"
+        - option "Temple Céleste"
+        - option "Profondeurs Turquoise"

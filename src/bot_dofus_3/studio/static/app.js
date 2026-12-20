@@ -27,13 +27,15 @@ const store = {
 
 /* ------------------------------------------------------------------ routing */
 
-const VIEWS = ["dashboard", "review"];
-const state = { review: { resource: null, region: null, map: null } };
+const VIEWS = ["dashboard", "viewer", "review"];
+const state = { review: { resource: null, region: null, map: null }, viewer: { world: null, resources: [] } };
 
 function route() {
   const hash = location.hash.replace(/^#\/?/, "");
   const [name, query] = hash.split("?");
   const view = VIEWS.includes(name) ? name : "dashboard";
+  // The map sits right below the (always-visible) header and fills the viewport.
+  document.body.classList.toggle("viewer-mode", view === "viewer");
   document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === view));
   RENDER[view](new URLSearchParams(query || ""));
 }
@@ -95,7 +97,16 @@ function renderGrid(cells, selected_item) {
   return `<svg viewBox="0 0 ${GRID_W} ${GRID_H}" class="review-grid">${polys.join("")}</svg>`;
 }
 
-RENDER.review = async () => {
+RENDER.review = async (params) => {
+  // Opened from a map marker (?resource=<id>&map=<map_id>): pre-select them, then
+  // strip the query so later dropdown changes don't re-apply the same values.
+  const resParam = params.get("resource");
+  const mapParam = params.get("map");
+  if (resParam != null || mapParam != null) {
+    if (resParam != null) state.review.resource = Number(resParam);
+    if (mapParam != null) state.review.map = Number(mapParam);
+    history.replaceState(null, "", "#/review");
+  }
   const resources = await api("/api/review/resources");
   const regions = await api("/api/review/regions");
   const r = state.review;
@@ -147,6 +158,116 @@ RENDER.review = async () => {
     toast(`cell ${cell_id} -> ${res ? res.name_fr : r.resource}`);
     route();
   });
+};
+
+/* ------------------------------------------------------------------ viewer (dofus-maps tile map) */
+
+const TILE_BASE = "https://dofus-maps.com/tiles";
+let tileMap = null;
+let markerLayer = null;
+const harvestCache = {};
+
+// Replicates dofus-maps' projection: game cell (x,y) -> latlng via the world's
+// origin + cell size, unprojected at the world's native zoom (CRS.Simple).
+function cellLatLng(world, x, y) {
+  return tileMap.unproject(
+    [world.originX + (x + 0.5) * world.cellW, world.originY + (y + 0.5) * world.cellH],
+    world.maxZoom
+  );
+}
+
+function initTileMap(world) {
+  if (tileMap) tileMap.remove();
+  tileMap = L.map("tilemap", { crs: L.CRS.Simple, zoomControl: true, minZoom: 0, maxZoom: world.maxZoom + 1 });
+  const bounds = L.latLngBounds(
+    tileMap.unproject([0, world.height], world.maxZoom),
+    tileMap.unproject([world.width, 0], world.maxZoom)
+  );
+  L.tileLayer(`${TILE_BASE}/${world.id}/{z}/{x}_{y}.webp`, {
+    tileSize: world.tileSize, bounds, maxNativeZoom: world.maxZoom, noWrap: true,
+  }).addTo(tileMap);
+  tileMap.fitBounds(bounds);
+  tileMap.invalidateSize();
+  markerLayer = L.layerGroup().addTo(tileMap);
+}
+
+async function harvestFor(worldId) {
+  if (!harvestCache[worldId]) harvestCache[worldId] = await api(`/api/viewer/harvest/${worldId}`);
+  return harvestCache[worldId];
+}
+
+async function drawMarkers(world, selected) {
+  markerLayer.clearLayers();
+  if (!selected.length) return;
+  const positions = await harvestFor(world.id);
+  const byItem = Object.fromEntries(selected.map((s) => [s.item_id, s]));
+  for (const p of positions) {
+    const r = byItem[p.itemId];
+    if (!r) continue;
+    const m = L.marker(cellLatLng(world, p.x, p.y), {
+      icon: L.icon({ iconUrl: `/maps/icons/items/${r.icon}.png`, iconSize: [26, 26], iconAnchor: [13, 13] }),
+    });
+    m.bindTooltip(`${esc(r.name)} ×${p.count} — click to review this map (new tab)`, { direction: "top" });
+    m.on("click", async () => {
+      try {
+        const res = await api(`/api/viewer/map-at?world=${world.id}&x=${p.x}&y=${p.y}`);
+        window.open(`/#/review?resource=${p.itemId}&map=${res.map_id}`, "_blank");
+      } catch (e) {
+        toast(`no map at this spot: ${e.message}`, true);
+      }
+    });
+    markerLayer.addLayer(m);
+  }
+}
+
+RENDER.viewer = async () => {
+  const worlds = await api("/api/viewer/worlds");
+  const resources = await api("/api/viewer/resources");
+  const v = state.viewer;
+  if (!worlds.length) { $("#view").innerHTML = "<p class='dim'>No world metadata (run the fetch script).</p>"; return; }
+  if (!worlds.find((w) => w.id === v.world)) v.world = worlds[0].id;
+  const world = worlds.find((w) => w.id === v.world);
+
+  const worldOpts = worlds.map((w) => `<option value="${w.id}" ${w.id === v.world ? "selected" : ""}>${esc(w.name)}</option>`).join("");
+
+  // Group resources by job, like dofus-maps' sidebar (collapsible sections with counts).
+  const byJob = {};
+  for (const r of resources) (byJob[r.job] ??= []).push(r);
+  const jobSections = Object.keys(byJob).sort().map((job) => `
+    <details class="job-group" ${v.resources.some((x) => x.job === job) ? "open" : ""}>
+      <summary><strong>${esc(job)}</strong> <span class="dim">${byJob[job].length} resources</span></summary>
+      <div class="job-res">
+        ${byJob[job].map((r) => `
+          <label class="res-check">
+            <input type="checkbox" data-res="${r.item_id}" ${v.resources.some((x) => x.item_id === r.item_id) ? "checked" : ""}>
+            <img src="/maps/icons/items/${r.icon}.png" alt="" width="22" height="22" onerror="this.style.display='none'">
+            <span class="rname">${esc(r.name)}</span> <span class="dim">lv ${r.level}</span>
+          </label>`).join("")}
+      </div>
+    </details>`).join("");
+
+  $("#view").innerHTML = `
+    <div class="viewer-shell">
+      <aside class="viewer-side">
+        <div class="side-head">Harvest resources <span class="dim">(${resources.length})</span></div>
+        <div class="job-list">${jobSections}</div>
+      </aside>
+      <div id="tilemap" class="tilemap"></div>
+      <div class="viewer-world">
+        <select id="viewer-world">${worldOpts}</select>
+      </div>
+    </div>`;
+
+  initTileMap(world);
+  await drawMarkers(world, v.resources);
+
+  $("#viewer-world").addEventListener("change", (e) => { v.world = Number(e.target.value); route(); });
+  $("#view").querySelectorAll("input[data-res]").forEach((cb) => cb.addEventListener("change", () => {
+    const id = Number(cb.dataset.res);
+    const res = resources.find((r) => r.item_id === id);
+    if (cb.checked) v.resources.push(res); else v.resources = v.resources.filter((x) => x.item_id !== id);
+    drawMarkers(world, v.resources);
+  }));
 };
 
 window.addEventListener("hashchange", route);

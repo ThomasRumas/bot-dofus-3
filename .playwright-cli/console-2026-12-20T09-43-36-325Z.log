@@ -1,0 +1,2 @@
+[  186362ms] [WARNING] [JavaScript Warning: "MouseEvent.mozPressure is deprecated. Use PointerEvent.pressure instead." {file: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" line: 5}] @ https://unpkg.com/leaflet@1.9.4/dist/leaflet.js:5
+[  186363ms] [WARNING] [JavaScript Warning: "MouseEvent.mozInputSource is deprecated. Use PointerEvent.pointerType instead." {file: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" line: 5}] @ https://unpkg.com/leaflet@1.9.4/dist/leaflet.js:5

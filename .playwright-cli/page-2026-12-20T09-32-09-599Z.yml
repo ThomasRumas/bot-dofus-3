@@ -1,0 +1,720 @@
+- generic [active] [ref=e38]:
+  - banner [ref=e39]:
+    - navigation [ref=e40]:
+      - link "Dashboard" [ref=e41] [cursor=pointer]:
+        - /url: "#/dashboard"
+      - link "Map viewer" [ref=e42] [cursor=pointer]:
+        - /url: "#/viewer"
+      - link "Review" [ref=e43] [cursor=pointer]:
+        - /url: "#/review"
+  - main [ref=e44]:
+    - heading "Resources & confidence" [level=1] [ref=e45]
+    - paragraph [ref=e46]: 86 harvest resources · pairs ranked by tier score (bot cells > bot global > human > Dofus Maps > Hungarian)
+    - table [ref=e47]:
+      - rowgroup [ref=e48]:
+        - row [ref=e49]:
+          - columnheader "Resource" [ref=e50]
+          - columnheader "GFX pairs" [ref=e51]
+          - columnheader "Best confidence" [ref=e52]
+        - row [ref=e53]:
+          - cell "Eau Potable (311)" [ref=e54]
+          - cell "CANDIDATE gfx 224 · 0.85 CANDIDATE gfx 4938 · 0.38" [ref=e55]:
+            - generic [ref=e56]: CANDIDATE
+            - text: gfx 224 · 0.85
+            - generic [ref=e57]: CANDIDATE
+            - text: gfx 4938 · 0.38
+          - cell "0.85" [ref=e58]
+        - row [ref=e59]:
+          - cell "Bois de Frêne (303)" [ref=e60]
+          - cell "CANDIDATE gfx 650 · 0.93 CONFIRMED gfx 3507 · 0.58 CANDIDATE gfx 3715 · 0.44" [ref=e61]:
+            - generic [ref=e62]: CANDIDATE
+            - text: gfx 650 · 0.93
+            - generic [ref=e63]: CONFIRMED
+            - text: gfx 3507 · 0.58
+            - generic [ref=e64]: CANDIDATE
+            - text: gfx 3715 · 0.44
+          - cell "0.93" [ref=e65]
+        - row [ref=e66]:
+          - cell "Bois de Châtaignier (473)" [ref=e67]
+          - cell "CANDIDATE gfx 651 · 0.91" [ref=e68]:
+            - generic [ref=e69]: CANDIDATE
+            - text: gfx 651 · 0.91
+          - cell "0.91" [ref=e70]
+        - row [ref=e71]:
+          - cell "Bois de Noyer (476)" [ref=e72]
+          - cell "CANDIDATE gfx 652 · 0.93" [ref=e73]:
+            - generic [ref=e74]: CANDIDATE
+            - text: gfx 652 · 0.93
+          - cell "0.93" [ref=e75]
+        - row [ref=e76]:
+          - cell "Bois de Chêne (460)" [ref=e77]
+          - cell "CANDIDATE gfx 653 · 0.93" [ref=e78]:
+            - generic [ref=e79]: CANDIDATE
+            - text: gfx 653 · 0.93
+          - cell "0.93" [ref=e80]
+        - row [ref=e81]:
+          - cell "Bois de Bombu (2358)" [ref=e82]
+          - cell "CANDIDATE gfx 681 · 0.89 CANDIDATE gfx 206 · 0.00 CANDIDATE gfx 3377 · 0.00 CANDIDATE gfx 9102 · 0.00 CANDIDATE gfx 9103 · 0.00" [ref=e83]:
+            - generic [ref=e84]: CANDIDATE
+            - text: gfx 681 · 0.89
+            - generic [ref=e85]: CANDIDATE
+            - text: gfx 206 · 0.00
+            - generic [ref=e86]: CANDIDATE
+            - text: gfx 3377 · 0.00
+            - generic [ref=e87]: CANDIDATE
+            - text: gfx 9102 · 0.00
+            - generic [ref=e88]: CANDIDATE
+            - text: gfx 9103 · 0.00
+          - cell "0.89" [ref=e89]
+        - row [ref=e90]:
+          - cell "Bois d'Érable (471)" [ref=e91]
+          - cell "CANDIDATE gfx 654 · 0.89 CANDIDATE gfx 1779 · 0.00 CANDIDATE gfx 2030 · 0.00 CANDIDATE gfx 3157 · 0.00" [ref=e92]:
+            - generic [ref=e93]: CANDIDATE
+            - text: gfx 654 · 0.89
+            - generic [ref=e94]: CANDIDATE
+            - text: gfx 1779 · 0.00
+            - generic [ref=e95]: CANDIDATE
+            - text: gfx 2030 · 0.00
+            - generic [ref=e96]: CANDIDATE
+            - text: gfx 3157 · 0.00
+          - cell "0.89" [ref=e97]
+        - row [ref=e98]:
+          - cell "Bois d'Oliviolet (2357)" [ref=e99]
+          - cell "CANDIDATE gfx 682 · 0.79" [ref=e100]:
+            - generic [ref=e101]: CANDIDATE
+            - text: gfx 682 · 0.79
+          - cell "0.79" [ref=e102]
+        - row [ref=e103]:
+          - cell "Bois de Pin (27375)" [ref=e104]
+          - cell "CANDIDATE gfx 7247 · 0.89 CANDIDATE gfx 1369 · 0.50 CANDIDATE gfx 1370 · 0.50" [ref=e105]:
+            - generic [ref=e106]: CANDIDATE
+            - text: gfx 7247 · 0.89
+            - generic [ref=e107]: CANDIDATE
+            - text: gfx 1369 · 0.50
+            - generic [ref=e108]: CANDIDATE
+            - text: gfx 1370 · 0.50
+          - cell "0.89" [ref=e109]
+        - row [ref=e110]:
+          - cell "Bois d'If (461)" [ref=e111]
+          - cell "CANDIDATE gfx 655 · 0.93 CANDIDATE gfx 3229 · 0.17" [ref=e112]:
+            - generic [ref=e113]: CANDIDATE
+            - text: gfx 655 · 0.93
+            - generic [ref=e114]: CANDIDATE
+            - text: gfx 3229 · 0.17
+          - cell "0.93" [ref=e115]
+        - row [ref=e116]:
+          - cell "Bois de Bambou (7013)" [ref=e117]
+          - cell "CANDIDATE gfx 685 · 0.84 CANDIDATE gfx 5865 · 0.29 CANDIDATE gfx 5987 · 0.00" [ref=e118]:
+            - generic [ref=e119]: CANDIDATE
+            - text: gfx 685 · 0.84
+            - generic [ref=e120]: CANDIDATE
+            - text: gfx 5865 · 0.29
+            - generic [ref=e121]: CANDIDATE
+            - text: gfx 5987 · 0.00
+          - cell "0.84" [ref=e122]
+        - row [ref=e123]:
+          - cell "Bois de Merisier (474)" [ref=e124]
+          - cell "CANDIDATE gfx 656 · 0.88" [ref=e125]:
+            - generic [ref=e126]: CANDIDATE
+            - text: gfx 656 · 0.88
+          - cell "0.88" [ref=e127]
+        - row [ref=e128]:
+          - cell "Bois de Noisetier (16488)" [ref=e129]
+          - cell "CANDIDATE gfx 3222 · 0.89" [ref=e130]:
+            - generic [ref=e131]: CANDIDATE
+            - text: gfx 3222 · 0.89
+          - cell "0.89" [ref=e132]
+        - row [ref=e133]:
+          - cell "Bois d'Ébène (449)" [ref=e134]
+          - cell "CANDIDATE gfx 657 · 0.87" [ref=e135]:
+            - generic [ref=e136]: CANDIDATE
+            - text: gfx 657 · 0.87
+          - cell "0.87" [ref=e137]
+        - row [ref=e138]:
+          - cell "Bois de Kaliptus (7925)" [ref=e139]
+          - cell "CANDIDATE gfx 689 · 0.85" [ref=e140]:
+            - generic [ref=e141]: CANDIDATE
+            - text: gfx 689 · 0.85
+          - cell "0.85" [ref=e142]
+        - row [ref=e143]:
+          - cell "Bois de Charme (472)" [ref=e144]
+          - cell "CANDIDATE gfx 658 · 0.89" [ref=e145]:
+            - generic [ref=e146]: CANDIDATE
+            - text: gfx 658 · 0.89
+          - cell "0.89" [ref=e147]
+        - row [ref=e148]:
+          - cell "Bois de Bambou Sombre (7016)" [ref=e149]
+          - cell "CANDIDATE gfx 686 · 0.44" [ref=e150]:
+            - generic [ref=e151]: CANDIDATE
+            - text: gfx 686 · 0.44
+          - cell "0.44" [ref=e152]
+        - row [ref=e153]:
+          - cell "Bois d'Orme (470)" [ref=e154]
+          - cell "CANDIDATE gfx 659 · 0.86 CANDIDATE gfx 3533 · 0.00 CANDIDATE gfx 4116 · 0.00 CANDIDATE gfx 4192 · 0.00" [ref=e155]:
+            - generic [ref=e156]: CANDIDATE
+            - text: gfx 659 · 0.86
+            - generic [ref=e157]: CANDIDATE
+            - text: gfx 3533 · 0.00
+            - generic [ref=e158]: CANDIDATE
+            - text: gfx 4116 · 0.00
+            - generic [ref=e159]: CANDIDATE
+            - text: gfx 4192 · 0.00
+          - cell "0.86" [ref=e160]
+        - row [ref=e161]:
+          - cell "Bois de Bambou Sacré (7014)" [ref=e162]
+          - cell "CANDIDATE gfx 1029 · 0.83 CANDIDATE gfx 5912 · 0.00" [ref=e163]:
+            - generic [ref=e164]: CANDIDATE
+            - text: gfx 1029 · 0.83
+            - generic [ref=e165]: CANDIDATE
+            - text: gfx 5912 · 0.00
+          - cell "0.83" [ref=e166]
+        - row [ref=e167]:
+          - cell "Bois de Tremble (11107)" [ref=e168]
+          - cell "CANDIDATE gfx 1289 · 0.88 CANDIDATE gfx 857 · 0.17 CANDIDATE gfx 1373 · 0.00" [ref=e169]:
+            - generic [ref=e170]: CANDIDATE
+            - text: gfx 1289 · 0.88
+            - generic [ref=e171]: CANDIDATE
+            - text: gfx 857 · 0.17
+            - generic [ref=e172]: CANDIDATE
+            - text: gfx 1373 · 0.00
+          - cell "0.88" [ref=e173]
+        - row [ref=e174]:
+          - cell "Bois d'Aquajou (17991)" [ref=e175]
+          - cell "CANDIDATE gfx 3551 · 0.78 CANDIDATE gfx 1689 · 0.50 CANDIDATE gfx 859 · 0.17" [ref=e176]:
+            - generic [ref=e177]: CANDIDATE
+            - text: gfx 3551 · 0.78
+            - generic [ref=e178]: CANDIDATE
+            - text: gfx 1689 · 0.50
+            - generic [ref=e179]: CANDIDATE
+            - text: gfx 859 · 0.17
+          - cell "0.78" [ref=e180]
+        - row [ref=e181]:
+          - cell "Fer (312)" [ref=e182]
+          - cell "CANDIDATE gfx 2204 · 0.44 CANDIDATE gfx 4918 · 0.29 CANDIDATE gfx 1081 · 0.17 CANDIDATE gfx 648 · 0.00 CANDIDATE gfx 844 · 0.00 CANDIDATE gfx 1619 · 0.00 CANDIDATE gfx 1648 · 0.00 CANDIDATE gfx 1649 · 0.00" [ref=e183]:
+            - generic [ref=e184]: CANDIDATE
+            - text: gfx 2204 · 0.44
+            - generic [ref=e185]: CANDIDATE
+            - text: gfx 4918 · 0.29
+            - generic [ref=e186]: CANDIDATE
+            - text: gfx 1081 · 0.17
+            - generic [ref=e187]: CANDIDATE
+            - text: gfx 648 · 0.00
+            - generic [ref=e188]: CANDIDATE
+            - text: gfx 844 · 0.00
+            - generic [ref=e189]: CANDIDATE
+            - text: gfx 1619 · 0.00
+            - generic [ref=e190]: CANDIDATE
+            - text: gfx 1648 · 0.00
+            - generic [ref=e191]: CANDIDATE
+            - text: gfx 1649 · 0.00
+          - cell "0.44" [ref=e192]
+        - row [ref=e193]:
+          - cell "Cuivre (441)" [ref=e194]
+          - cell "CANDIDATE gfx 2200 · 0.62 CANDIDATE gfx 1078 · 0.29 CANDIDATE gfx 1074 · 0.17 CANDIDATE gfx 1075 · 0.17" [ref=e195]:
+            - generic [ref=e196]: CANDIDATE
+            - text: gfx 2200 · 0.62
+            - generic [ref=e197]: CANDIDATE
+            - text: gfx 1078 · 0.29
+            - generic [ref=e198]: CANDIDATE
+            - text: gfx 1074 · 0.17
+            - generic [ref=e199]: CANDIDATE
+            - text: gfx 1075 · 0.17
+          - cell "0.62" [ref=e200]
+        - row [ref=e201]:
+          - cell "Bronze (442)" [ref=e202]
+          - cell "CANDIDATE gfx 2188 · 0.29 CANDIDATE gfx 4920 · 0.29 CANDIDATE gfx 4921 · 0.17" [ref=e203]:
+            - generic [ref=e204]: CANDIDATE
+            - text: gfx 2188 · 0.29
+            - generic [ref=e205]: CANDIDATE
+            - text: gfx 4920 · 0.29
+            - generic [ref=e206]: CANDIDATE
+            - text: gfx 4921 · 0.17
+          - cell "0.29" [ref=e207]
+        - row [ref=e208]:
+          - cell "Kobalte (443)" [ref=e209]
+          - cell "CANDIDATE gfx 2205 · 0.64 CANDIDATE gfx 1063 · 0.17" [ref=e210]:
+            - generic [ref=e211]: CANDIDATE
+            - text: gfx 2205 · 0.64
+            - generic [ref=e212]: CANDIDATE
+            - text: gfx 1063 · 0.17
+          - cell "0.64" [ref=e213]
+        - row [ref=e214]:
+          - cell "Manganèse (445)" [ref=e215]
+          - cell "CANDIDATE gfx 2206 · 0.62 CANDIDATE gfx 2208 · 0.17 CANDIDATE gfx 4922 · 0.17 CANDIDATE gfx 2281 · 0.00" [ref=e216]:
+            - generic [ref=e217]: CANDIDATE
+            - text: gfx 2206 · 0.62
+            - generic [ref=e218]: CANDIDATE
+            - text: gfx 2208 · 0.17
+            - generic [ref=e219]: CANDIDATE
+            - text: gfx 4922 · 0.17
+            - generic [ref=e220]: CANDIDATE
+            - text: gfx 2281 · 0.00
+          - cell "0.62" [ref=e221]
+        - row [ref=e222]:
+          - cell "Étain (444)" [ref=e223]
+          - cell "CANDIDATE gfx 1077 · 0.17 CANDIDATE gfx 1095 · 0.00 CANDIDATE gfx 2203 · 0.00" [ref=e224]:
+            - generic [ref=e225]: CANDIDATE
+            - text: gfx 1077 · 0.17
+            - generic [ref=e226]: CANDIDATE
+            - text: gfx 1095 · 0.00
+            - generic [ref=e227]: CANDIDATE
+            - text: gfx 2203 · 0.00
+          - cell "0.17" [ref=e228]
+        - row [ref=e229]:
+          - cell "Silicate (7032)" [ref=e230]
+          - cell "CANDIDATE gfx 2209 · 0.44 CANDIDATE gfx 1080 · 0.00" [ref=e231]:
+            - generic [ref=e232]: CANDIDATE
+            - text: gfx 2209 · 0.44
+            - generic [ref=e233]: CANDIDATE
+            - text: gfx 1080 · 0.00
+          - cell "0.44" [ref=e234]
+        - row [ref=e235]:
+          - cell "Argent (350)" [ref=e236]
+          - cell "CANDIDATE gfx 1072 · 0.00 CANDIDATE gfx 1802 · 0.00 CANDIDATE gfx 2186 · 0.00" [ref=e237]:
+            - generic [ref=e238]: CANDIDATE
+            - text: gfx 1072 · 0.00
+            - generic [ref=e239]: CANDIDATE
+            - text: gfx 1802 · 0.00
+            - generic [ref=e240]: CANDIDATE
+            - text: gfx 2186 · 0.00
+          - cell "0.00" [ref=e241]
+        - row [ref=e242]:
+          - cell "Bauxite (446)" [ref=e243]
+          - cell "CANDIDATE gfx 1073 · 0.00 CANDIDATE gfx 2187 · 0.00" [ref=e244]:
+            - generic [ref=e245]: CANDIDATE
+            - text: gfx 1073 · 0.00
+            - generic [ref=e246]: CANDIDATE
+            - text: gfx 2187 · 0.00
+          - cell "0.00" [ref=e247]
+        - row [ref=e248]:
+          - cell "Or (313)" [ref=e249]
+          - cell "CANDIDATE gfx 1076 · 0.17 CANDIDATE gfx 1079 · 0.17 CANDIDATE gfx 3787 · 0.00" [ref=e250]:
+            - generic [ref=e251]: CANDIDATE
+            - text: gfx 1076 · 0.17
+            - generic [ref=e252]: CANDIDATE
+            - text: gfx 1079 · 0.17
+            - generic [ref=e253]: CANDIDATE
+            - text: gfx 3787 · 0.00
+          - cell "0.17" [ref=e254]
+        - row [ref=e255]:
+          - cell "Dolomite (7033)" [ref=e256]
+          - cell "CANDIDATE gfx 2202 · 0.38 CANDIDATE gfx 1290 · 0.17 CANDIDATE gfx 2207 · 0.00 CANDIDATE gfx 2422 · 0.00 CANDIDATE gfx 2427 · 0.00 CANDIDATE gfx 2428 · 0.00" [ref=e257]:
+            - generic [ref=e258]: CANDIDATE
+            - text: gfx 2202 · 0.38
+            - generic [ref=e259]: CANDIDATE
+            - text: gfx 1290 · 0.17
+            - generic [ref=e260]: CANDIDATE
+            - text: gfx 2207 · 0.00
+            - generic [ref=e261]: CANDIDATE
+            - text: gfx 2422 · 0.00
+            - generic [ref=e262]: CANDIDATE
+            - text: gfx 2427 · 0.00
+            - generic [ref=e263]: CANDIDATE
+            - text: gfx 2428 · 0.00
+          - cell "0.38" [ref=e264]
+        - row [ref=e265]:
+          - cell "Cendrepierre (27621)" [ref=e266]
+          - cell "CANDIDATE gfx 7250 · 0.44 CANDIDATE gfx 7249 · 0.29 CANDIDATE gfx 5249 · 0.00 CANDIDATE gfx 5251 · 0.00 CANDIDATE gfx 7190 · 0.00" [ref=e267]:
+            - generic [ref=e268]: CANDIDATE
+            - text: gfx 7250 · 0.44
+            - generic [ref=e269]: CANDIDATE
+            - text: gfx 7249 · 0.29
+            - generic [ref=e270]: CANDIDATE
+            - text: gfx 5249 · 0.00
+            - generic [ref=e271]: CANDIDATE
+            - text: gfx 5251 · 0.00
+            - generic [ref=e272]: CANDIDATE
+            - text: gfx 7190 · 0.00
+          - cell "0.44" [ref=e273]
+        - row [ref=e274]:
+          - cell "Obsidienne (11110)" [ref=e275]
+          - cell "no association" [ref=e276]
+          - cell "—" [ref=e277]
+        - row [ref=e278]:
+          - cell "Écume de mer (17995)" [ref=e279]
+          - cell "CANDIDATE gfx 3553 · 0.75" [ref=e280]:
+            - generic [ref=e281]: CANDIDATE
+            - text: gfx 3553 · 0.75
+          - cell "0.75" [ref=e282]
+        - row [ref=e283]:
+          - cell "Cristal liquide (23902)" [ref=e284]
+          - cell "CANDIDATE gfx 6174 · 0.67 CANDIDATE gfx 4919 · 0.00" [ref=e285]:
+            - generic [ref=e286]: CANDIDATE
+            - text: gfx 6174 · 0.67
+            - generic [ref=e287]: CANDIDATE
+            - text: gfx 4919 · 0.00
+          - cell "0.67" [ref=e288]
+        - row [ref=e289]:
+          - cell "Cristal pliable (23903)" [ref=e290]
+          - cell "CANDIDATE gfx 6175 · 0.62" [ref=e291]:
+            - generic [ref=e292]: CANDIDATE
+            - text: gfx 6175 · 0.62
+          - cell "0.62" [ref=e293]
+        - row [ref=e294]:
+          - cell "Ortie (421)" [ref=e295]
+          - cell "CONFIRMED gfx 3212 · 0.96 CANDIDATE gfx 2345 · 0.38 CANDIDATE gfx 2243 · 0.17 CANDIDATE gfx 2551 · 0.17 CANDIDATE gfx 3518 · 0.00" [ref=e296]:
+            - generic [ref=e297]: CONFIRMED
+            - text: gfx 3212 · 0.96
+            - generic [ref=e298]: CANDIDATE
+            - text: gfx 2345 · 0.38
+            - generic [ref=e299]: CANDIDATE
+            - text: gfx 2243 · 0.17
+            - generic [ref=e300]: CANDIDATE
+            - text: gfx 2551 · 0.17
+            - generic [ref=e301]: CANDIDATE
+            - text: gfx 3518 · 0.00
+          - cell "0.96" [ref=e302]
+        - row [ref=e303]:
+          - cell "Sauge (428)" [ref=e304]
+          - cell "CANDIDATE gfx 3213 · 0.95 CANDIDATE gfx 1911 · 0.55 CANDIDATE gfx 1725 · 0.29 CANDIDATE gfx 1071 · 0.17 CANDIDATE gfx 6942 · 0.17" [ref=e305]:
+            - generic [ref=e306]: CANDIDATE
+            - text: gfx 3213 · 0.95
+            - generic [ref=e307]: CANDIDATE
+            - text: gfx 1911 · 0.55
+            - generic [ref=e308]: CANDIDATE
+            - text: gfx 1725 · 0.29
+            - generic [ref=e309]: CANDIDATE
+            - text: gfx 1071 · 0.17
+            - generic [ref=e310]: CANDIDATE
+            - text: gfx 6942 · 0.17
+          - cell "0.95" [ref=e311]
+        - row [ref=e312]:
+          - cell "Trèfle à 5 feuilles (395)" [ref=e313]
+          - cell "CANDIDATE gfx 677 · 0.95 CANDIDATE gfx 1981 · 0.00" [ref=e314]:
+            - generic [ref=e315]: CANDIDATE
+            - text: gfx 677 · 0.95
+            - generic [ref=e316]: CANDIDATE
+            - text: gfx 1981 · 0.00
+          - cell "0.95" [ref=e317]
+        - row [ref=e318]:
+          - cell "Menthe Sauvage (380)" [ref=e319]
+          - cell "CANDIDATE gfx 678 · 0.95 CANDIDATE gfx 2550 · 0.17 CANDIDATE gfx 845 · 0.00" [ref=e320]:
+            - generic [ref=e321]: CANDIDATE
+            - text: gfx 678 · 0.95
+            - generic [ref=e322]: CANDIDATE
+            - text: gfx 2550 · 0.17
+            - generic [ref=e323]: CANDIDATE
+            - text: gfx 845 · 0.00
+          - cell "0.95" [ref=e324]
+        - row [ref=e325]:
+          - cell "Orchidée Freyesque (593)" [ref=e326]
+          - cell "CANDIDATE gfx 679 · 0.93 CANDIDATE gfx 2245 · 0.17 CANDIDATE gfx 10008 · 0.00" [ref=e327]:
+            - generic [ref=e328]: CANDIDATE
+            - text: gfx 679 · 0.93
+            - generic [ref=e329]: CANDIDATE
+            - text: gfx 2245 · 0.17
+            - generic [ref=e330]: CANDIDATE
+            - text: gfx 10008 · 0.00
+          - cell "0.93" [ref=e331]
+        - row [ref=e332]:
+          - cell "Edelweiss (594)" [ref=e333]
+          - cell "CANDIDATE gfx 680 · 0.94 CANDIDATE gfx 3434 · 0.00 CANDIDATE gfx 3520 · 0.00" [ref=e334]:
+            - generic [ref=e335]: CANDIDATE
+            - text: gfx 680 · 0.94
+            - generic [ref=e336]: CANDIDATE
+            - text: gfx 3434 · 0.00
+            - generic [ref=e337]: CANDIDATE
+            - text: gfx 3520 · 0.00
+          - cell "0.94" [ref=e338]
+        - row [ref=e339]:
+          - cell "Graine de Pandouille (7059)" [ref=e340]
+          - cell "CANDIDATE gfx 684 · 0.86 CANDIDATE gfx 6177 · 0.00" [ref=e341]:
+            - generic [ref=e342]: CANDIDATE
+            - text: gfx 684 · 0.86
+            - generic [ref=e343]: CANDIDATE
+            - text: gfx 6177 · 0.00
+          - cell "0.86" [ref=e344]
+        - row [ref=e345]:
+          - cell "Ginseng (16385)" [ref=e346]
+          - cell "CANDIDATE gfx 3230 · 0.93 CANDIDATE gfx 1069 · 0.17 CANDIDATE gfx 2622 · 0.17" [ref=e347]:
+            - generic [ref=e348]: CANDIDATE
+            - text: gfx 3230 · 0.93
+            - generic [ref=e349]: CANDIDATE
+            - text: gfx 1069 · 0.17
+            - generic [ref=e350]: CANDIDATE
+            - text: gfx 2622 · 0.17
+          - cell "0.93" [ref=e351]
+        - row [ref=e352]:
+          - cell "Belladone (16387)" [ref=e353]
+          - cell "CANDIDATE gfx 3223 · 0.88" [ref=e354]:
+            - generic [ref=e355]: CANDIDATE
+            - text: gfx 3223 · 0.88
+          - cell "0.88" [ref=e356]
+        - row [ref=e357]:
+          - cell "Mandragore (16389)" [ref=e358]
+          - cell "CANDIDATE gfx 3226 · 0.78 CANDIDATE gfx 1572 · 0.00 CANDIDATE gfx 1783 · 0.00 CANDIDATE gfx 3059 · 0.00 CANDIDATE gfx 4168 · 0.00" [ref=e359]:
+            - generic [ref=e360]: CANDIDATE
+            - text: gfx 3226 · 0.78
+            - generic [ref=e361]: CANDIDATE
+            - text: gfx 1572 · 0.00
+            - generic [ref=e362]: CANDIDATE
+            - text: gfx 1783 · 0.00
+            - generic [ref=e363]: CANDIDATE
+            - text: gfx 3059 · 0.00
+            - generic [ref=e364]: CANDIDATE
+            - text: gfx 4168 · 0.00
+          - cell "0.78" [ref=e365]
+        - row [ref=e366]:
+          - cell "Perce-Neige (11102)" [ref=e367]
+          - cell "CANDIDATE gfx 1288 · 0.90 CANDIDATE gfx 1842 · 0.00 CANDIDATE gfx 2185 · 0.00" [ref=e368]:
+            - generic [ref=e369]: CANDIDATE
+            - text: gfx 1288 · 0.90
+            - generic [ref=e370]: CANDIDATE
+            - text: gfx 1842 · 0.00
+            - generic [ref=e371]: CANDIDATE
+            - text: gfx 2185 · 0.00
+          - cell "0.90" [ref=e372]
+        - row [ref=e373]:
+          - cell "Salikrone (17992)" [ref=e374]
+          - cell "CANDIDATE gfx 3555 · 0.80" [ref=e375]:
+            - generic [ref=e376]: CANDIDATE
+            - text: gfx 3555 · 0.80
+          - cell "0.80" [ref=e377]
+        - row [ref=e378]:
+          - cell "Tulipe en papier (23824)" [ref=e379]
+          - cell "CANDIDATE gfx 6173 · 0.67" [ref=e380]:
+            - generic [ref=e381]: CANDIDATE
+            - text: gfx 6173 · 0.67
+          - cell "0.67" [ref=e382]
+        - row [ref=e383]:
+          - cell "Blé (289)" [ref=e384]
+          - cell "CONFIRMED gfx 660 · 0.90" [ref=e385]:
+            - generic [ref=e386]: CONFIRMED
+            - text: gfx 660 · 0.90
+          - cell "0.90" [ref=e387]
+        - row [ref=e388]:
+          - cell "Orge (400)" [ref=e389]
+          - cell "CONFIRMED gfx 664 · 0.95" [ref=e390]:
+            - generic [ref=e391]: CONFIRMED
+            - text: gfx 664 · 0.95
+          - cell "0.95" [ref=e392]
+        - row [ref=e393]:
+          - cell "Avoine (533)" [ref=e394]
+          - cell "CANDIDATE gfx 701 · 0.83" [ref=e395]:
+            - generic [ref=e396]: CANDIDATE
+            - text: gfx 701 · 0.83
+          - cell "0.83" [ref=e397]
+        - row [ref=e398]:
+          - cell "Houblon (401)" [ref=e399]
+          - cell "CANDIDATE gfx 661 · 0.76" [ref=e400]:
+            - generic [ref=e401]: CANDIDATE
+            - text: gfx 661 · 0.76
+          - cell "0.76" [ref=e402]
+        - row [ref=e403]:
+          - cell "Lin (423)" [ref=e404]
+          - cell "CANDIDATE gfx 662 · 0.85" [ref=e405]:
+            - generic [ref=e406]: CANDIDATE
+            - text: gfx 662 · 0.85
+          - cell "0.85" [ref=e407]
+        - row [ref=e408]:
+          - cell "Seigle (532)" [ref=e409]
+          - cell "CANDIDATE gfx 665 · 0.78" [ref=e410]:
+            - generic [ref=e411]: CANDIDATE
+            - text: gfx 665 · 0.78
+          - cell "0.78" [ref=e412]
+        - row [ref=e413]:
+          - cell "Riz (7018)" [ref=e414]
+          - cell "no association" [ref=e415]
+          - cell "—" [ref=e416]
+        - row [ref=e417]:
+          - cell "Malt (405)" [ref=e418]
+          - cell "CANDIDATE gfx 667 · 0.64" [ref=e419]:
+            - generic [ref=e420]: CANDIDATE
+            - text: gfx 667 · 0.64
+          - cell "0.64" [ref=e421]
+        - row [ref=e422]:
+          - cell "Chanvre (425)" [ref=e423]
+          - cell "CANDIDATE gfx 663 · 0.84" [ref=e424]:
+            - generic [ref=e425]: CANDIDATE
+            - text: gfx 663 · 0.84
+          - cell "0.84" [ref=e426]
+        - row [ref=e427]:
+          - cell "Maïs (16454)" [ref=e428]
+          - cell "CANDIDATE gfx 3227 · 0.00 CANDIDATE gfx 3228 · 0.00" [ref=e429]:
+            - generic [ref=e430]: CANDIDATE
+            - text: gfx 3227 · 0.00
+            - generic [ref=e431]: CANDIDATE
+            - text: gfx 3228 · 0.00
+          - cell "0.00" [ref=e432]
+        - row [ref=e433]:
+          - cell "Millet (16456)" [ref=e434]
+          - cell "CANDIDATE gfx 2635 · 0.29 CANDIDATE gfx 3234 · 0.29 CANDIDATE gfx 2623 · 0.17" [ref=e435]:
+            - generic [ref=e436]: CANDIDATE
+            - text: gfx 2635 · 0.29
+            - generic [ref=e437]: CANDIDATE
+            - text: gfx 3234 · 0.29
+            - generic [ref=e438]: CANDIDATE
+            - text: gfx 2623 · 0.17
+          - cell "0.29" [ref=e439]
+        - row [ref=e440]:
+          - cell "Frostiz (11109)" [ref=e441]
+          - cell "CANDIDATE gfx 1245 · 0.90 CANDIDATE gfx 1375 · 0.29 CANDIDATE gfx 1368 · 0.17" [ref=e442]:
+            - generic [ref=e443]: CANDIDATE
+            - text: gfx 1245 · 0.90
+            - generic [ref=e444]: CANDIDATE
+            - text: gfx 1375 · 0.29
+            - generic [ref=e445]: CANDIDATE
+            - text: gfx 1368 · 0.17
+          - cell "0.90" [ref=e446]
+        - row [ref=e447]:
+          - cell "Quisnoa (17993)" [ref=e448]
+          - cell "CANDIDATE gfx 3554 · 0.79" [ref=e449]:
+            - generic [ref=e450]: CANDIDATE
+            - text: gfx 3554 · 0.79
+          - cell "0.79" [ref=e451]
+        - row [ref=e452]:
+          - cell "Goujon (1782)" [ref=e453]
+          - cell "no association" [ref=e454]
+          - cell "—" [ref=e455]
+        - row [ref=e456]:
+          - cell "Greuvette (598)" [ref=e457]
+          - cell "CANDIDATE gfx 1018 · 0.95 CANDIDATE gfx 1019 · 0.00 CANDIDATE gfx 3081 · 0.00 CANDIDATE gfx 3122 · 0.00 CANDIDATE gfx 3521 · 0.00 CANDIDATE gfx 3522 · 0.00" [ref=e458]:
+            - generic [ref=e459]: CANDIDATE
+            - text: gfx 1018 · 0.95
+            - generic [ref=e460]: CANDIDATE
+            - text: gfx 1019 · 0.00
+            - generic [ref=e461]: CANDIDATE
+            - text: gfx 3081 · 0.00
+            - generic [ref=e462]: CANDIDATE
+            - text: gfx 3122 · 0.00
+            - generic [ref=e463]: CANDIDATE
+            - text: gfx 3521 · 0.00
+            - generic [ref=e464]: CANDIDATE
+            - text: gfx 3522 · 0.00
+          - cell "0.95" [ref=e465]
+        - row [ref=e466]:
+          - cell "Truite (1844)" [ref=e467]
+          - cell "no association" [ref=e468]
+          - cell "—" [ref=e469]
+        - row [ref=e470]:
+          - cell "Crabe Sourimi (1757)" [ref=e471]
+          - cell "CANDIDATE gfx 1953 · 0.29" [ref=e472]:
+            - generic [ref=e473]: CANDIDATE
+            - text: gfx 1953 · 0.29
+          - cell "0.29" [ref=e474]
+        - row [ref=e475]:
+          - cell "Poisson-Chaton (603)" [ref=e476]
+          - cell "CANDIDATE gfx 2000 · 0.00" [ref=e477]:
+            - generic [ref=e478]: CANDIDATE
+            - text: gfx 2000 · 0.00
+          - cell "0.00" [ref=e479]
+        - row [ref=e480]:
+          - cell "Poisson Pané (1750)" [ref=e481]
+          - cell "CANDIDATE gfx 1371 · 0.29" [ref=e482]:
+            - generic [ref=e483]: CANDIDATE
+            - text: gfx 1371 · 0.29
+          - cell "0.29" [ref=e484]
+        - row [ref=e485]:
+          - cell "Carpe d'Iem (1794)" [ref=e486]
+          - cell "no association" [ref=e487]
+          - cell "—" [ref=e488]
+        - row [ref=e489]:
+          - cell "Sardine Brillante (1805)" [ref=e490]
+          - cell "CANDIDATE gfx 854 · 0.00" [ref=e491]:
+            - generic [ref=e492]: CANDIDATE
+            - text: gfx 854 · 0.00
+          - cell "0.00" [ref=e493]
+        - row [ref=e494]:
+          - cell "Brochet (1847)" [ref=e495]
+          - cell "no association" [ref=e496]
+          - cell "—" [ref=e497]
+        - row [ref=e498]:
+          - cell "Kralamoure (600)" [ref=e499]
+          - cell "CANDIDATE gfx 1021 · 0.92 CANDIDATE gfx 9248 · 0.77 CANDIDATE gfx 849 · 0.17" [ref=e500]:
+            - generic [ref=e501]: CANDIDATE
+            - text: gfx 1021 · 0.92
+            - generic [ref=e502]: CANDIDATE
+            - text: gfx 9248 · 0.77
+            - generic [ref=e503]: CANDIDATE
+            - text: gfx 849 · 0.17
+          - cell "0.92" [ref=e504]
+        - row [ref=e505]:
+          - cell "Anguille (16461)" [ref=e506]
+          - cell "CANDIDATE gfx 9255 · 0.72 CANDIDATE gfx 5866 · 0.29" [ref=e507]:
+            - generic [ref=e508]: CANDIDATE
+            - text: gfx 9255 · 0.72
+            - generic [ref=e509]: CANDIDATE
+            - text: gfx 5866 · 0.29
+          - cell "0.72" [ref=e510]
+        - row [ref=e511]:
+          - cell "Dorade Grise (16463)" [ref=e512]
+          - cell "no association" [ref=e513]
+          - cell "—" [ref=e514]
+        - row [ref=e515]:
+          - cell "Perche (1801)" [ref=e516]
+          - cell "CANDIDATE gfx 860 · 0.00" [ref=e517]:
+            - generic [ref=e518]: CANDIDATE
+            - text: gfx 860 · 0.00
+          - cell "0.00" [ref=e519]
+        - row [ref=e520]:
+          - cell "Raie Bleue (1784)" [ref=e521]
+          - cell "no association" [ref=e522]
+          - cell "—" [ref=e523]
+        - row [ref=e524]:
+          - cell "Lotte (16465)" [ref=e525]
+          - cell "CANDIDATE gfx 5864 · 0.17" [ref=e526]:
+            - generic [ref=e527]: CANDIDATE
+            - text: gfx 5864 · 0.17
+          - cell "0.17" [ref=e528]
+        - row [ref=e529]:
+          - cell "Requin Marteau-Faucille (602)" [ref=e530]
+          - cell "CANDIDATE gfx 9256 · 0.58 CANDIDATE gfx 1372 · 0.17" [ref=e531]:
+            - generic [ref=e532]: CANDIDATE
+            - text: gfx 9256 · 0.58
+            - generic [ref=e533]: CANDIDATE
+            - text: gfx 1372 · 0.17
+          - cell "0.58" [ref=e534]
+        - row [ref=e535]:
+          - cell "Bar Rikain (1779)" [ref=e536]
+          - cell "CANDIDATE gfx 1839 · 0.85" [ref=e537]:
+            - generic [ref=e538]: CANDIDATE
+            - text: gfx 1839 · 0.85
+          - cell "0.85" [ref=e539]
+        - row [ref=e540]:
+          - cell "Morue (16467)" [ref=e541]
+          - cell "no association" [ref=e542]
+          - cell "—" [ref=e543]
+        - row [ref=e544]:
+          - cell "Tanche (16469)" [ref=e545]
+          - cell "CANDIDATE gfx 4117 · 0.29 CANDIDATE gfx 2843 · 0.00 CANDIDATE gfx 2869 · 0.00 CANDIDATE gfx 2870 · 0.00" [ref=e546]:
+            - generic [ref=e547]: CANDIDATE
+            - text: gfx 4117 · 0.29
+            - generic [ref=e548]: CANDIDATE
+            - text: gfx 2843 · 0.00
+            - generic [ref=e549]: CANDIDATE
+            - text: gfx 2869 · 0.00
+            - generic [ref=e550]: CANDIDATE
+            - text: gfx 2870 · 0.00
+          - cell "0.29" [ref=e551]
+        - row [ref=e552]:
+          - cell "Espadon (16471)" [ref=e553]
+          - cell "CANDIDATE gfx 2423 · 0.00 CANDIDATE gfx 2425 · 0.00 CANDIDATE gfx 2426 · 0.00 CANDIDATE gfx 3519 · 0.00" [ref=e554]:
+            - generic [ref=e555]: CANDIDATE
+            - text: gfx 2423 · 0.00
+            - generic [ref=e556]: CANDIDATE
+            - text: gfx 2425 · 0.00
+            - generic [ref=e557]: CANDIDATE
+            - text: gfx 2426 · 0.00
+            - generic [ref=e558]: CANDIDATE
+            - text: gfx 3519 · 0.00
+          - cell "0.00" [ref=e559]
+        - row [ref=e560]:
+          - cell "Poisskaille (11106)" [ref=e561]
+          - cell "CANDIDATE gfx 1376 · 0.00" [ref=e562]:
+            - generic [ref=e563]: CANDIDATE
+            - text: gfx 1376 · 0.00
+          - cell "0.00" [ref=e564]
+        - row [ref=e565]:
+          - cell "Patelle (17994)" [ref=e566]
+          - cell "CANDIDATE gfx 3552 · 0.78 CANDIDATE gfx 3556 · 0.00" [ref=e567]:
+            - generic [ref=e568]: CANDIDATE
+            - text: gfx 3552 · 0.78
+            - generic [ref=e569]: CANDIDATE
+            - text: gfx 3556 · 0.00
+          - cell "0.78" [ref=e570]
+        - row [ref=e571]:
+          - cell "Pichon d'encre (23825)" [ref=e572]
+          - cell "CANDIDATE gfx 6176 · 0.44" [ref=e573]:
+            - generic [ref=e574]: CANDIDATE
+            - text: gfx 6176 · 0.44
+          - cell "0.44" [ref=e575]

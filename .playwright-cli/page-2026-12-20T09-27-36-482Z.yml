@@ -1,0 +1,128 @@
+- generic [ref=e1]:
+  - banner [ref=e2]:
+    - navigation [ref=e3]:
+      - link "Dashboard" [ref=e4] [cursor=pointer]:
+        - /url: "#/dashboard"
+      - link "Map viewer" [ref=e5] [cursor=pointer]:
+        - /url: "#/viewer"
+      - link "Review" [ref=e6] [cursor=pointer]:
+        - /url: "#/review"
+  - main [ref=e7]:
+    - heading "Map viewer" [level=1] [ref=e8]
+    - generic [ref=e9]:
+      - generic [ref=e10]: World
+      - combobox [ref=e11]:
+        - option "Monde des Douze" [selected]
+        - option "Incarnam"
+        - option "Souterrain d'Astrub"
+        - option "Canaux Méphitiques"
+        - option "Entrailles de Brâkmar"
+        - option "Village de la Canopée"
+        - option "Château de Harebourg"
+        - option "Enutrosor"
+        - option "Srambad"
+        - option "Xélorium"
+        - option "Ecaflipus"
+        - option "Profondeurs de Sufokia"
+        - option "Pyramide Maudite"
+        - option "Épaves Silencieuses"
+        - option "Île de Pwâk"
+        - option "Crocuzko"
+        - option "Blessures de Guerre"
+        - option "Royaume Corrompu"
+        - option "Désert de Misère"
+        - option "Galère de Servitude"
+        - option "Wukin et Wukang"
+        - option "Cauchemar"
+        - option "Galeries d'Ereboria"
+        - option "Caverne des Fungus"
+        - option "Base Abyssale"
+        - option "Osavora"
+        - option "Dimension Obscure"
+        - option "Sanctuaire des Dragoeufs"
+        - option "Gouffre du Gigalodon"
+        - option "Village des Brigandins"
+        - option "Domaine de Draconiros"
+        - option "Sanctuaire des Jardins éternels"
+        - option "Temple Céleste"
+        - option "Profondeurs Turquoise"
+    - generic [ref=e12]:
+      - group [ref=e13]:
+        - generic [ref=e14] [cursor=pointer]:
+          - strong [ref=e15]: Alchimiste
+          - text: 13 resources
+      - group [ref=e16]:
+        - generic [ref=e17] [cursor=pointer]:
+          - strong [ref=e18]: Bûcheron
+          - text: 20 resources
+      - group [ref=e19]:
+        - generic [ref=e20] [cursor=pointer]:
+          - strong [ref=e21]: Mineur
+          - text: 16 resources
+      - group [ref=e22]:
+        - generic [ref=e23] [cursor=pointer]:
+          - strong [ref=e24]: Paysan
+          - text: 13 resources
+      - group [ref=e25]:
+        - generic [ref=e26] [cursor=pointer]:
+          - strong [ref=e27]: Puits
+          - text: 1 resources
+        - generic [ref=e43] [cursor=pointer]:
+          - checkbox "Eau Potable lv 1" [checked] [active] [ref=e44]
+          - text: Eau Potable
+          - generic [ref=e45]: lv 1
+      - group [ref=e28]:
+        - generic [ref=e29] [cursor=pointer]:
+          - strong [ref=e30]: Pêcheur
+          - text: 23 resources
+    - generic [ref=e31]:
+      - generic:
+        - generic:
+          - button "Marker" [ref=e46] [cursor=pointer]
+          - button "Marker" [ref=e47] [cursor=pointer]
+          - button "Marker" [ref=e48] [cursor=pointer]
+          - button "Marker" [ref=e49] [cursor=pointer]
+          - button "Marker" [ref=e50] [cursor=pointer]
+          - button "Marker" [ref=e51] [cursor=pointer]
+          - button "Marker" [ref=e52] [cursor=pointer]
+          - button "Marker" [ref=e53] [cursor=pointer]
+          - button "Marker" [ref=e54] [cursor=pointer]
+          - button "Marker" [ref=e55] [cursor=pointer]
+          - button "Marker" [ref=e56] [cursor=pointer]
+          - button "Marker" [ref=e57] [cursor=pointer]
+          - button "Marker" [ref=e58] [cursor=pointer]
+          - button "Marker" [ref=e59] [cursor=pointer]
+          - button "Marker" [ref=e60] [cursor=pointer]
+          - button "Marker" [ref=e61] [cursor=pointer]
+          - button "Marker" [ref=e62] [cursor=pointer]
+          - button "Marker" [ref=e63] [cursor=pointer]
+          - button "Marker" [ref=e64] [cursor=pointer]
+          - button "Marker" [ref=e65] [cursor=pointer]
+          - button "Marker" [ref=e66] [cursor=pointer]
+          - button "Marker" [ref=e67] [cursor=pointer]
+          - button "Marker" [ref=e68] [cursor=pointer]
+          - button "Marker" [ref=e69] [cursor=pointer]
+          - button "Marker" [ref=e70] [cursor=pointer]
+          - button "Marker" [ref=e71] [cursor=pointer]
+          - button "Marker" [ref=e72] [cursor=pointer]
+          - button "Marker" [ref=e73] [cursor=pointer]
+          - button "Marker" [ref=e74] [cursor=pointer]
+          - button "Marker" [ref=e75] [cursor=pointer]
+          - button "Marker" [ref=e76] [cursor=pointer]
+          - button "Marker" [ref=e77] [cursor=pointer]
+          - button "Marker" [ref=e78] [cursor=pointer]
+          - button "Marker" [ref=e79] [cursor=pointer]
+          - button "Marker" [ref=e80] [cursor=pointer]
+          - button "Marker" [ref=e81] [cursor=pointer]
+          - button "Marker" [ref=e82] [cursor=pointer]
+          - button "Marker" [ref=e83] [cursor=pointer]
+          - button "Marker" [ref=e84] [cursor=pointer]
+          - button "Marker" [ref=e85] [cursor=pointer]
+          - button "Marker" [ref=e86] [cursor=pointer]
+      - generic:
+        - generic [ref=e32]:
+          - button "Zoom in" [ref=e33] [cursor=pointer]: +
+          - button "Zoom out" [ref=e34] [cursor=pointer]: −
+        - link "Leaflet" [ref=e36] [cursor=pointer]:
+          - /url: https://leafletjs.com
+    - paragraph [ref=e41]: Expand a job, tick resources to drop their markers on the map. Terrain streams from dofus-maps.com.

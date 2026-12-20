@@ -15,10 +15,15 @@ from typing import Any
 __all__ = [
     "cell_gfx",
     "harvest_resources",
+    "map_at",
     "map_cells",
     "regions",
     "resource_dashboard",
     "resource_maps",
+    "viewer_harvest",
+    "viewer_jobs",
+    "viewer_resources",
+    "viewer_worlds",
 ]
 
 
@@ -144,6 +149,70 @@ def map_cells(db_path: Path, map_id: int) -> dict[str, Any]:
                     c["verified"] = status == "CONFIRMED"  # global human-confirmed gfx
                     break
     return {"cells": sorted(cells.values(), key=lambda c: c["cell_id"]), "farm_cells": sorted(farm)}
+
+
+def viewer_jobs(dofus_resources: Path) -> list[str]:
+    """Distinct harvesting jobs (Bûcheron, Mineur, …) from the resource list."""
+    if not dofus_resources.exists():
+        return []
+    return sorted({r["job"] for r in json.loads(dofus_resources.read_text()) if r.get("job")})
+
+
+def viewer_resources(dofus_resources: Path, job: str | None) -> list[dict[str, Any]]:
+    """Harvest resources, optionally filtered by job, with level + icon."""
+    if not dofus_resources.exists():
+        return []
+    data = json.loads(dofus_resources.read_text())
+    if job:
+        data = [r for r in data if r.get("job") == job]
+    return [
+        {"item_id": r["id"], "name": r["name"], "level": r.get("level"),
+         "job": r.get("job"), "icon": r.get("icon")}
+        for r in data
+    ]
+
+
+def viewer_worlds(worldmaps: Path, tiles: Path) -> list[dict[str, Any]]:
+    """Visible worlds with the geometry + tile-grid metadata the tile-map projection needs."""
+    if not worldmaps.exists():
+        return []
+    tile_meta = json.loads(tiles.read_text()) if tiles.exists() else {}
+    out = []
+    for w in json.loads(worldmaps.read_text()):
+        if not w.get("visible"):
+            continue
+        t = tile_meta.get(str(w["id"]), {})
+        out.append({
+            "id": w["id"], "name": w.get("name", ""),
+            "originX": w["originX"], "originY": w["originY"],
+            "cellW": w["cellW"], "cellH": w["cellH"],
+            "width": t.get("width", w.get("width")), "height": t.get("height", w.get("height")),
+            "maxZoom": t.get("maxZoom", 4), "tileSize": t.get("tileSize", 256),
+        })
+    return out
+
+
+def viewer_harvest(dofus_maps: Path, world: int) -> list[dict[str, Any]]:
+    """All harvest positions in one world: [{x, y, itemId, count}]."""
+    if not dofus_maps.exists():
+        return []
+    rows = json.loads(dofus_maps.read_text()).get(str(world), [])
+    return [
+        {"x": int(r[0]), "y": int(r[1]), "itemId": int(r[2]), "count": int(r[3])}
+        for r in rows if len(r) == 5
+    ]
+
+
+def map_at(db_path: Path, world: int, x: int, y: int) -> dict[str, Any] | None:
+    """The map whose position matches a harvest coordinate (so a marker click can
+    jump the Reviewer to the exact map the resource sits on)."""
+    with _connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT id AS map_id, world_map, pos_x, pos_y FROM map_information "
+            "WHERE world_map = ? AND pos_x = ? AND pos_y = ? LIMIT 1",
+            (world, x, y),
+        ).fetchone()
+    return dict(row) if row else None
 
 
 def cell_gfx(db_path: Path, map_id: int, cell_id: int) -> int | None:

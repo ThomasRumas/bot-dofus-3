@@ -39,8 +39,8 @@ PY="/app/.venv/bin/python"
 echo "== [1/3] extracting the client database =="
 /opt/map-extractor/map-extractor "$DOFUS_CONTENT" "$DATA_DIR/map_resources.sqlite"
 
-echo "== [2/3] fetching dofus-maps data =="
-"$PY" scripts/fetch_dofus_maps.py "$DATA_DIR"
+echo "== [2/3] fetching dofus-maps data + icons =="
+"$PY" scripts/fetch_dofus_maps.py "$DATA_DIR" --db "$DATA_DIR/map_resources.sqlite"
 
 echo "== [3/3] building the gfx -> resource mapping =="
 "$PY" scripts/build_gfx_mapping.py \

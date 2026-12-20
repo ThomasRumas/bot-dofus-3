@@ -16,6 +16,8 @@ class StudioConfig:
     cache_dir: Path = DATA / "assets" / "cache"
     dofus_maps: Path = DATA / "dofus_maps_harvest.json"
     dofus_resources: Path = DATA / "dofus_maps_resources.json"
+    dofus_worldmaps: Path = DATA / "dofus_maps_worldmaps.json"
+    dofus_tiles: Path = DATA / "dofus_maps_tiles.json"
 
     @property
     def maps_path(self) -> Path | None:

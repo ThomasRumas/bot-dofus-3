@@ -35,6 +35,30 @@ def create_app(cfg: StudioConfig) -> FastAPI:
     def dashboard() -> list[dict[str, Any]]:
         return review.resource_dashboard(cfg.dofus_resources, cfg.db_path)
 
+    # ---- dofus-maps tile viewer ------------------------------------------------
+    @app.get("/api/viewer/worlds")
+    def viewer_worlds() -> list[dict[str, Any]]:
+        return review.viewer_worlds(cfg.dofus_worldmaps, cfg.dofus_tiles)
+
+    @app.get("/api/viewer/harvest/{world}")
+    def viewer_harvest(world: int) -> list[dict[str, Any]]:
+        return review.viewer_harvest(cfg.dofus_maps, world)
+
+    @app.get("/api/viewer/map-at")
+    def viewer_map_at(world: int, x: int, y: int) -> dict[str, Any]:
+        m = review.map_at(cfg.db_path, world, x, y)
+        if m is None:
+            raise HTTPException(404, f"no map at ({world}, {x}, {y})")
+        return m
+
+    @app.get("/api/viewer/jobs")
+    def viewer_jobs() -> list[str]:
+        return review.viewer_jobs(cfg.dofus_resources)
+
+    @app.get("/api/viewer/resources")
+    def viewer_resources(job: str | None = None) -> list[dict[str, Any]]:
+        return review.viewer_resources(cfg.dofus_resources, job)
+
     # ---- human review workflow --------------------------------------------------
     @app.get("/api/review/resources")
     def review_resources() -> list[dict[str, Any]]:
@@ -61,5 +85,8 @@ def create_app(cfg: StudioConfig) -> FastAPI:
         return mapping.validate(cfg.db_path, cfg, gfx, body.item_id, body.notes, 1.0)
 
     # ---- static content ---------------------------------------------------------
+    icons_dir = cfg.db_path.parent / "maps"
+    if icons_dir.exists():
+        app.mount("/maps", StaticFiles(directory=icons_dir), name="maps")
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="frontend")
     return app

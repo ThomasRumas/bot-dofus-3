@@ -62,8 +62,21 @@ def make_db(path: Path) -> Path:
 
 def make_config(tmp_path: Path, db: Path, dofus: Path) -> StudioConfig:
     res = tmp_path / "resources.json"
-    res.write_text(json.dumps([{"id": 500, "name": "Fer"}, {"id": 501, "name": "Or"}]))
-    return StudioConfig(db_path=db, dofus_maps=dofus, dofus_resources=res)
+    res.write_text(json.dumps([
+        {"id": 500, "name": "Fer", "level": 1, "job": "Mineur", "icon": 900},
+        {"id": 501, "name": "Or", "level": 1, "job": "Mineur", "icon": 901},
+    ]))
+    worldmaps = tmp_path / "worldmaps.json"
+    worldmaps.write_text(json.dumps([
+        {"id": 1, "name": "Test World", "width": 1000, "height": 1000,
+         "originX": 0, "originY": 0, "cellW": 10, "cellH": 10, "visible": True},
+    ]))
+    tiles = tmp_path / "tiles.json"
+    tiles.write_text(json.dumps({"1": {"width": 1000, "height": 1000, "maxZoom": 4, "tileSize": 256}}))
+    return StudioConfig(
+        db_path=db, dofus_maps=dofus, dofus_resources=res,
+        dofus_worldmaps=worldmaps, dofus_tiles=tiles,
+    )
 
 
 def _mapping(db: Path, gfx: int) -> dict:
@@ -126,3 +139,35 @@ def test_dashboard_and_review_api(tmp_path: Path) -> None:
     r = client.post("/api/review/maps/10/cells/1/associate", json={"item_id": 500})
     assert r.status_code == 200
     assert _mapping(db, 100)["item_id"] == 500
+
+
+# ----------------------------------------------------------------- viewer
+
+
+def test_viewer_worlds_and_harvest(tmp_path: Path) -> None:
+    db = tmp_path / "db.sqlite"
+    dofus = make_db(db)
+    cfg = make_config(tmp_path, db, dofus)
+    client = TestClient(create_app(cfg))
+
+    worlds = client.get("/api/viewer/worlds").json()
+    assert [w["id"] for w in worlds] == [1]
+    assert worlds[0]["name"] == "Test World"
+    assert worlds[0]["maxZoom"] == 4
+    assert worlds[0]["cellW"] == 10
+
+    assert client.get("/api/viewer/jobs").json() == ["Mineur"]
+    assert [r["item_id"] for r in client.get("/api/viewer/resources").json()] == [500, 501]
+    assert client.get("/api/viewer/resources?job=Bûcheron").json() == []
+
+    harvest = client.get("/api/viewer/harvest/1").json()
+    assert harvest == [
+        {"x": 5, "y": 5, "itemId": 500, "count": 1},
+        {"x": 6, "y": 6, "itemId": 500, "count": 1},
+    ]
+    assert client.get("/api/viewer/harvest/999").json() == []
+
+    # marker click -> the map sitting at that coordinate
+    assert client.get("/api/viewer/map-at?world=1&x=5&y=5").json()["map_id"] == 10
+    assert client.get("/api/viewer/map-at?world=1&x=6&y=6").json()["map_id"] == 11
+    assert client.get("/api/viewer/map-at?world=1&x=99&y=99").status_code == 404
