@@ -32,6 +32,13 @@ from pathlib import Path
 
 from bot_dofus_3.domain.resources import ResourceCell, ResourceSummary
 from bot_dofus_3.domain.tooltip import normalize_name
+from bot_dofus_3.infrastructure.db import session_scope
+from bot_dofus_3.infrastructure.repositories import (
+    CandidateRepository,
+    CellOverrideRepository,
+    ManualRepository,
+    MappingRepository,
+)
 
 __all__ = [
     "ResourceCell",
@@ -69,16 +76,8 @@ def apply_gfx_overrides(db_path: str | Path, csv_path: str | Path) -> int:
             label = (row.get("label_item_id") or row.get("item_id") or "").strip()
             if label:
                 rows.append((int(row["gfx_id"]), int(label)))
-    with sqlite3.connect(db_path) as conn:
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS gfx_overrides "
-            "(gfx_id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL)"
-        )
-        conn.executemany(
-            "INSERT INTO gfx_overrides VALUES (?, ?) "
-            "ON CONFLICT(gfx_id) DO UPDATE SET item_id = excluded.item_id",
-            rows,
-        )
+    with session_scope(db_path) as session:
+        ManualRepository(session).upsert_hand_labels(rows)
     return len(rows)
 
 
@@ -161,17 +160,8 @@ class ResourceDatabase:
         """The resolved mapping for a gfx: ``(item_id, status, confidence)`` or None."""
         if gfx_id is None:
             return None
-        try:
-            with sqlite3.connect(self._db_path) as conn:
-                row = conn.execute(
-                    "SELECT item_id, status, confidence FROM gfx_resource_mapping WHERE gfx_id = ?",
-                    (gfx_id,),
-                ).fetchone()
-        except sqlite3.OperationalError:
-            return None  # table not built yet
-        if row is None or row[0] is None:
-            return None
-        return (int(row[0]), str(row[1]), float(row[2]))
+        with session_scope(self._db_path) as session:
+            return MappingRepository(session).status_of(gfx_id)
 
     def resolved_resource(self, map_id: int, cell_id: int, gfx_id: int | None) -> int | None:
         """The resource the bot may target on this cell: runtime-confirmed, else a
@@ -193,18 +183,12 @@ class ResourceDatabase:
         """
         if gfx_id is None:
             return None
-        try:
-            with sqlite3.connect(self._db_path) as conn:
-                row = conn.execute(
-                    "SELECT o.item_id, r.name_en, r.name_fr FROM gfx_overrides o "
-                    "LEFT JOIN resources r ON r.item_id = o.item_id WHERE o.gfx_id = ?",
-                    (gfx_id,),
-                ).fetchone()
-        except sqlite3.OperationalError:
-            row = None
-        if row is not None:
+        with session_scope(self._db_path) as session:
+            item_id = ManualRepository(session).hand_label_for(gfx_id)
+        if item_id is not None:
+            name_en, name_fr = self._resource_names(item_id)
             return ResourceInfo(
-                item_id=int(row[0]), name_en=row[1], name_fr=row[2],
+                item_id=item_id, name_en=name_en, name_fr=name_fr,
                 match_score=1.0, verified=True, status="CONFIRMED", confidence=1.0,
             )
         resolved = self.mapping_of(gfx_id)
@@ -226,41 +210,28 @@ class ResourceDatabase:
         """
         if gfx_id is None:
             return []
-        try:
-            with sqlite3.connect(self._db_path) as conn:
-                row = conn.execute(
-                    "SELECT o.item_id, r.name_en, r.name_fr FROM gfx_overrides o "
-                    "LEFT JOIN resources r ON r.item_id = o.item_id WHERE o.gfx_id = ?",
-                    (gfx_id,),
-                ).fetchone()
-        except sqlite3.OperationalError:
-            row = None
-        if row is not None:
+        with session_scope(self._db_path) as session:
+            item_id = ManualRepository(session).hand_label_for(gfx_id)
+        if item_id is not None:
+            name_en, name_fr = self._resource_names(item_id)
             return [
                 ResourceInfo(
-                    item_id=int(row[0]), name_en=row[1], name_fr=row[2],
+                    item_id=item_id, name_en=name_en, name_fr=name_fr,
                     match_score=1.0, verified=True, status="CONFIRMED", confidence=1.0,
                 )
             ]
-        try:
-            with sqlite3.connect(self._db_path) as conn:
-                rows = conn.execute(
-                    "SELECT c.item_id, c.share, r.name_en, r.name_fr "
-                    "FROM gfx_resource_candidates c "
-                    "LEFT JOIN resources r ON r.item_id = c.item_id "
-                    "WHERE c.gfx_id = ? "
-                    "ORDER BY (? * c.verified_count + c.maps) DESC, c.obs_count DESC, c.item_id",
-                    (gfx_id, 3),
-                ).fetchall()
-        except sqlite3.OperationalError:
-            rows = []
-        return [
-            ResourceInfo(
-                item_id=int(r[0]), name_en=r[2], name_fr=r[3],
-                match_score=float(r[1]), verified=False,
+        with session_scope(self._db_path) as session:
+            ranked = CandidateRepository(session).ranked_for(gfx_id)
+        out: list[ResourceInfo] = []
+        for item, share in ranked:
+            name_en, name_fr = self._resource_names(item)
+            out.append(
+                ResourceInfo(
+                    item_id=item, name_en=name_en, name_fr=name_fr,
+                    match_score=float(share), verified=False,
+                )
             )
-            for r in rows
-        ]
+        return out
 
     def record_cell_resource(
         self, map_id: int, cell_id: int, gfx_id: int | None, item_id: int, source: str = "runtime"
@@ -270,18 +241,8 @@ class ResourceDatabase:
         A runtime/hand confirmation for a specific cell outranks every gfx-level guess.
         Idempotent: re-recording the same cell replaces its resource.
         """
-        with sqlite3.connect(self._db_path) as conn:
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS cell_overrides ("
-                "map_id INTEGER, cell_id INTEGER, gfx_id INTEGER, item_id INTEGER, source TEXT,"
-                "PRIMARY KEY (map_id, cell_id))"
-            )
-            conn.execute(
-                "INSERT INTO cell_overrides VALUES (?, ?, ?, ?, ?) "
-                "ON CONFLICT(map_id, cell_id) DO UPDATE SET "
-                "item_id = excluded.item_id, source = excluded.source",
-                (map_id, cell_id, gfx_id, item_id, source),
-            )
+        with session_scope(self._db_path) as session:
+            CellOverrideRepository(session).upsert(map_id, cell_id, gfx_id, item_id, source)
 
     def resolve_item_id(self, normalized_text: str) -> int | None:
         """The item_id whose fr/en name appears in the normalised tooltip text.
@@ -306,20 +267,14 @@ class ResourceDatabase:
 
     def cell_resource(self, map_id: int, cell_id: int) -> int | None:
         """The runtime-confirmed item_id for one cell, or ``None`` if unverified."""
-        override = self._cell_override(map_id, cell_id)
-        return override[0] if override is not None else None
+        with session_scope(self._db_path) as session:
+            return CellOverrideRepository(session).get(map_id, cell_id)
 
     def _cell_override(self, map_id: int, cell_id: int) -> tuple[int, bool] | None:
         """The confirmed resource of one cell, or None."""
-        try:
-            with sqlite3.connect(self._db_path) as conn:
-                row = conn.execute(
-                    "SELECT item_id FROM cell_overrides WHERE map_id = ? AND cell_id = ?",
-                    (map_id, cell_id),
-                ).fetchone()
-        except sqlite3.OperationalError:
-            return None
-        return (int(row[0]), True) if row is not None else None
+        with session_scope(self._db_path) as session:
+            item_id = CellOverrideRepository(session).get(map_id, cell_id)
+        return (item_id, True) if item_id is not None else None
 
     def _resource_names(self, item_id: int) -> tuple[str | None, str | None]:
         try:

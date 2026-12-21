@@ -1,11 +1,13 @@
 """SQLite studio adapter: review reads + manual mapping decisions.
 
 Implements the :class:`~bot_dofus_3.application.ports.StudioStore` port on the raw
-``map_resources.sqlite`` database (raw SQL kept until feature 007 migrates the
-bot-owned tables to an ORM). Reads back the studio's review workflow; writes keep
-the manual-association / history / hand-label bookkeeping and rebuild the
-resolution pipeline (observations + tier scoring) so every decision is reflected
-immediately in the global mapping.
+``map_resources.sqlite`` database. Bot-owned tables go through the SQLAlchemy
+repositories (:mod:`bot_dofus_3.infrastructure.repositories`); the C#-extracted
+client tables (``map_information``, ``i18n``, ``area``, …, the ``resources`` view)
+keep their raw SQL — their columns are dynamic per extraction. Reads back the
+studio's review workflow; writes keep the manual-association / history /
+hand-label bookkeeping and rebuild the resolution pipeline (observations + tier
+scoring) so every decision is reflected immediately in the global mapping.
 """
 
 from __future__ import annotations
@@ -17,12 +19,18 @@ from pathlib import Path
 from typing import Any
 
 from bot_dofus_3.infrastructure.confidence import score_all
+from bot_dofus_3.infrastructure.db import session_scope
 from bot_dofus_3.infrastructure.gfx_resolution import (
     AMBIGUOUS_DECISION,
     REJECTED,
     VALIDATED,
     build_observations,
     ensure_manual_schema,
+)
+from bot_dofus_3.infrastructure.repositories import (
+    CellOverrideRepository,
+    ManualRepository,
+    MappingRepository,
 )
 
 __all__ = ["SqliteStudioStore"]
@@ -81,12 +89,8 @@ class SqliteStudioStore:
 
     def mapping_pairs(self) -> list[tuple[int, int, str, float]]:
         """Resolved (gfx_id, item_id, status, confidence) for every mapped gfx."""
-        with _connect(self._db_path) as conn:
-            rows = conn.execute(
-                "SELECT gfx_id, item_id, status, confidence FROM gfx_resource_mapping "
-                "WHERE item_id IS NOT NULL"
-            ).fetchall()
-        return [(int(r[0]), int(r[1]), str(r[2]), float(r[3])) for r in rows]
+        with session_scope(self._db_path) as session:
+            return MappingRepository(session).mapped_pairs()
 
     def resource_maps(self, item_id: int, region: int | None = None) -> list[dict[str, Any]]:
         """Maps that can hold ``item_id`` (client sub-area chain), optionally region-filtered."""
@@ -108,19 +112,11 @@ class SqliteStudioStore:
             inter = conn.execute(
                 "SELECT cell_id, gfx_id FROM interactions WHERE map_id = ?", (map_id,)
             ).fetchall()
-            over = conn.execute(
-                "SELECT cell_id, item_id FROM cell_overrides WHERE map_id = ?", (map_id,)
-            ).fetchall()
             farm = {int(r[0]) for r in conn.execute("SELECT cell_id FROM farm_cells WHERE map_id = ?", (map_id,))}
+        with session_scope(self._db_path) as session:
+            over = CellOverrideRepository(session).rows_for_map(map_id)
             gfxs = {int(r[1]) for r in inter if r[1] is not None}
-            mapping: dict[int, tuple[int, str]] = {}  # gfx -> (item_id, status)
-            if gfxs:
-                for g, item, status in conn.execute(
-                    f"SELECT gfx_id, item_id, status FROM gfx_resource_mapping "
-                    f"WHERE gfx_id IN ({','.join('?' * len(gfxs))})",
-                    list(gfxs),
-                ):
-                    mapping[int(g)] = (int(item), str(status))
+            mapping: dict[int, tuple[int, str]] = MappingRepository(session).rows_for_gfxs(gfxs)
 
         cells: dict[int, dict[str, Any]] = {}
         for r in inter:
@@ -171,52 +167,32 @@ class SqliteStudioStore:
         """Validate one gfx -> resource association (idempotent upsert)."""
         ensure_manual_schema(self._db_path)
         now = _now()
-        with sqlite3.connect(self._db_path) as conn:
-            old = self._mapping_row(gfx_id)
-            conn.execute(
-                "INSERT INTO gfx_manual_associations "
-                "(gfx_id, item_id, decision, confidence, notes, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?) "
-                "ON CONFLICT(gfx_id, item_id) DO UPDATE SET "
-                "decision = 'VALIDATED', confidence = excluded.confidence, "
-                "notes = excluded.notes, updated_at = excluded.updated_at",
-                (gfx_id, item_id, VALIDATED, confidence, notes, now, now),
+        with session_scope(self._db_path) as session:
+            manual = ManualRepository(session)
+            old = MappingRepository(session).full_row(gfx_id)
+            manual.upsert_association(
+                gfx_id, item_id, VALIDATED, notes, now,
+                confidence=confidence, touch_confidence=True,
             )
-            _history(conn, gfx_id, item_id, "validate", old, "CONFIRMED", notes)
+            manual.add_history(gfx_id, item_id, "validate", old, "CONFIRMED", notes, now)
             # keep the legacy hand-label channel in sync so exact evidence survives rebuilds
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS gfx_overrides (gfx_id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL)"
-            )
-            conn.execute(
-                "INSERT INTO gfx_overrides VALUES (?, ?) "
-                "ON CONFLICT(gfx_id) DO UPDATE SET item_id = excluded.item_id",
-                (gfx_id, item_id),
-            )
+            manual.upsert_hand_labels([(gfx_id, item_id)])
         self._rebuild()
-        with sqlite3.connect(self._db_path) as conn:
-            superseded = [
-                int(r[0])
-                for r in conn.execute(
-                    "SELECT item_id FROM gfx_mapping_conflicts WHERE gfx_id = ? AND reason = 'manual_superseded'",
-                    (gfx_id,),
-                )
-            ]
+        with session_scope(self._db_path) as session:
+            superseded = MappingRepository(session).superseded_items(gfx_id, "manual_superseded")
         return {"old": old, "new": self._mapping_row(gfx_id), "superseded": superseded}
 
     def reject_association(self, gfx_id: int, item_id: int, notes: str = "") -> dict[str, object]:
         """Reject one candidate: it is excluded from the ranking on every rebuild."""
         ensure_manual_schema(self._db_path)
-        with sqlite3.connect(self._db_path) as conn:
-            old = self._mapping_row(gfx_id)
-            conn.execute(
-                "INSERT INTO gfx_manual_associations "
-                "(gfx_id, item_id, decision, confidence, notes, created_at, updated_at) "
-                "VALUES (?, ?, ?, 1.0, ?, ?, ?) "
-                "ON CONFLICT(gfx_id, item_id) DO UPDATE SET "
-                "decision = 'REJECTED', notes = excluded.notes, updated_at = excluded.updated_at",
-                (gfx_id, item_id, REJECTED, notes, _now(), _now()),
+        now = _now()
+        with session_scope(self._db_path) as session:
+            manual = ManualRepository(session)
+            old = MappingRepository(session).full_row(gfx_id)
+            manual.upsert_association(gfx_id, item_id, REJECTED, notes, now)
+            manual.add_history(
+                gfx_id, item_id, "reject", old, old["status"] if old else None, notes, now
             )
-            _history(conn, gfx_id, item_id, "reject", old, old["status"] if old else None, notes)
         self._rebuild()
         return {"old": old, "new": self._mapping_row(gfx_id)}
 
@@ -225,42 +201,36 @@ class SqliteStudioStore:
     ) -> dict[str, object]:
         """Mark the gfx (or one of its associations) as deliberately ambiguous."""
         ensure_manual_schema(self._db_path)
-        with sqlite3.connect(self._db_path) as conn:
-            old = self._mapping_row(gfx_id)
+        now = _now()
+        with session_scope(self._db_path) as session:
+            manual = ManualRepository(session)
+            old = MappingRepository(session).full_row(gfx_id)
             target = item_id if item_id is not None else (old["item_id"] if old else None)
             if target is not None:
-                conn.execute(
-                    "INSERT INTO gfx_manual_associations "
-                    "(gfx_id, item_id, decision, confidence, notes, created_at, updated_at) "
-                    "VALUES (?, ?, ?, 1.0, ?, ?, ?) "
-                    "ON CONFLICT(gfx_id, item_id) DO UPDATE SET "
-                    "decision = 'AMBIGUOUS', notes = excluded.notes, updated_at = excluded.updated_at",
-                    (gfx_id, int(target), AMBIGUOUS_DECISION, notes, _now(), _now()),
+                manual.upsert_association(
+                    gfx_id, int(target), AMBIGUOUS_DECISION, notes, now
                 )
-            _history(conn, gfx_id, target, "ambiguous", old, "AMBIGUOUS", notes)
+            manual.add_history(
+                gfx_id, target, "ambiguous", old, "AMBIGUOUS", notes, now
+            )
         self._rebuild()
         return {"old": old, "new": self._mapping_row(gfx_id)}
 
     def remove_association(self, gfx_id: int, item_id: int | None) -> dict[str, object]:
         """Remove a manual association; the automatic resolution takes over again."""
         ensure_manual_schema(self._db_path)
-        with sqlite3.connect(self._db_path) as conn:
-            old = self._mapping_row(gfx_id)
-            if item_id is not None:
-                conn.execute(
-                    "DELETE FROM gfx_manual_associations WHERE gfx_id = ? AND item_id = ?",
-                    (gfx_id, item_id),
-                )
-            else:
-                conn.execute("DELETE FROM gfx_manual_associations WHERE gfx_id = ?", (gfx_id,))
-            _history(conn, gfx_id, item_id, "remove", old, old["status"] if old else None, "")
-            # same connection: sees the uncommitted delete, unlike a second reader
-            remaining = conn.execute(
-                "SELECT COUNT(*) FROM gfx_manual_associations WHERE gfx_id = ?", (gfx_id,)
-            ).fetchone()[0]
-            if not remaining:
+        now = _now()
+        with session_scope(self._db_path) as session:
+            manual = ManualRepository(session)
+            old = MappingRepository(session).full_row(gfx_id)
+            manual.delete_association(gfx_id, item_id)
+            manual.add_history(
+                gfx_id, item_id, "remove", old, old["status"] if old else None, "", now
+            )
+            # same session: sees the uncommitted delete, unlike a second reader
+            if not manual.count_for_gfx(gfx_id):
                 # no manual decision left: drop the stale hand label so auto evidence decides
-                conn.execute("DELETE FROM gfx_overrides WHERE gfx_id = ?", (gfx_id,))
+                manual.delete_hand_label(gfx_id)
         self._rebuild()
         return {"old": old, "new": self._mapping_row(gfx_id)}
 
@@ -268,26 +238,17 @@ class SqliteStudioStore:
         """Validate several explicitly selected pairs in one transaction, then rebuild once."""
         ensure_manual_schema(self._db_path)
         now = _now()
-        with sqlite3.connect(self._db_path) as conn:
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS gfx_overrides (gfx_id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL)"
-            )
+        with session_scope(self._db_path) as session:
+            manual = ManualRepository(session)
+            mapping = MappingRepository(session)
+            # pre-read every old mapping: the old code read each ``old`` from a second
+            # connection, so every history row saw the pre-bulk state
+            olds = {gfx_id: mapping.full_row(gfx_id) for gfx_id, _ in pairs}
             for gfx_id, item_id in pairs:
-                old = self._mapping_row(gfx_id)
-                conn.execute(
-                    "INSERT INTO gfx_manual_associations "
-                    "(gfx_id, item_id, decision, confidence, notes, created_at, updated_at) "
-                    "VALUES (?, ?, ?, 1.0, ?, ?, ?) "
-                    "ON CONFLICT(gfx_id, item_id) DO UPDATE SET "
-                    "decision = 'VALIDATED', notes = excluded.notes, updated_at = excluded.updated_at",
-                    (gfx_id, item_id, notes, now, now),
-                )
-                _history(conn, gfx_id, item_id, "validate", old, "CONFIRMED", notes)
-                conn.execute(
-                    "INSERT INTO gfx_overrides VALUES (?, ?) "
-                    "ON CONFLICT(gfx_id) DO UPDATE SET item_id = excluded.item_id",
-                    (gfx_id, item_id),
-                )
+                old = olds[gfx_id]
+                manual.upsert_association(gfx_id, item_id, VALIDATED, notes, now)
+                manual.add_history(gfx_id, item_id, "validate", old, "CONFIRMED", notes, now)
+            manual.upsert_hand_labels(pairs)
         self._rebuild()
         return {"validated": len(pairs)}
 
@@ -305,40 +266,6 @@ class SqliteStudioStore:
         return {int(r["id"]) for r in json.loads(self._resources_path.read_text())}
 
     def _mapping_row(self, gfx_id: int) -> dict[str, Any] | None:
-        try:
-            with sqlite3.connect(self._db_path) as conn:
-                row = conn.execute(
-                    "SELECT item_id, status, confidence, source FROM gfx_resource_mapping WHERE gfx_id = ?",
-                    (gfx_id,),
-                ).fetchone()
-        except sqlite3.OperationalError:
-            return None  # pipeline tables not built yet
-        if row is None:
-            return None
-        return {"item_id": row[0], "status": row[1], "confidence": row[2], "source": row[3]}
-
-
-def _history(
-    conn: sqlite3.Connection,
-    gfx_id: int,
-    item_id: int | None,
-    event: str,
-    old: dict[str, Any] | None,
-    new_status: str | None,
-    notes: str,
-) -> None:
-    conn.execute(
-        "INSERT INTO gfx_mapping_history "
-        "(gfx_id, item_id, event, old_item_id, old_status, new_status, source, notes, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, 'admin', ?, ?)",
-        (
-            gfx_id,
-            item_id,
-            event,
-            old["item_id"] if old else None,
-            old["status"] if old else None,
-            new_status,
-            notes,
-            _now(),
-        ),
-    )
+        """The studio's view of one gfx mapping; None before the pipeline tables exist."""
+        with session_scope(self._db_path) as session:
+            return MappingRepository(session).full_row(gfx_id)

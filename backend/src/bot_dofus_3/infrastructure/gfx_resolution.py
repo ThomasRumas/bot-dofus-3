@@ -29,7 +29,6 @@ previously confirmed mapping is reconsidered automatically when new evidence app
 
 from __future__ import annotations
 
-import contextlib
 import sqlite3
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -38,8 +37,18 @@ from pathlib import Path
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
+from sqlalchemy import inspect, text
 
+from bot_dofus_3.infrastructure.db import engine_for, session_scope
 from bot_dofus_3.infrastructure.gfx_mapping import _expected, _observed, correlate, load_dofus_maps
+from bot_dofus_3.infrastructure.models import Base
+from bot_dofus_3.infrastructure.repositories import (
+    CandidateRepository,
+    CellOverrideRepository,
+    ManualRepository,
+    MappingRepository,
+    ObservationRepository,
+)
 
 __all__ = [
     "AMBIGUOUS",
@@ -111,66 +120,43 @@ class Resolved:
 
 
 def ensure_schema(db_path: str | Path) -> None:
-    with sqlite3.connect(db_path) as conn:
-        conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS gfx_observations (
-                source TEXT NOT NULL, coord TEXT NOT NULL, map_id INTEGER NOT NULL,
-                cell_id INTEGER NOT NULL, gfx_id INTEGER NOT NULL, item_id INTEGER NOT NULL,
-                method TEXT NOT NULL, exact INTEGER NOT NULL, sub_area_id INTEGER NOT NULL,
-                PRIMARY KEY (source, coord, cell_id, gfx_id, item_id));
-            CREATE TABLE IF NOT EXISTS gfx_resource_candidates (
-                gfx_id INTEGER NOT NULL, item_id INTEGER NOT NULL,
-                obs_count INTEGER NOT NULL, maps INTEGER NOT NULL, subzones INTEGER NOT NULL,
-                verified_count INTEGER NOT NULL, share REAL NOT NULL,
-                PRIMARY KEY (gfx_id, item_id));
-            CREATE TABLE IF NOT EXISTS gfx_resource_mapping (
-                gfx_id INTEGER PRIMARY KEY, item_id INTEGER, status TEXT NOT NULL,
-                confidence REAL NOT NULL, updated_at TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'auto');
-            CREATE TABLE IF NOT EXISTS gfx_mapping_conflicts (
-                map_id INTEGER NOT NULL, gfx_id INTEGER NOT NULL, item_id INTEGER NOT NULL,
-                reason TEXT NOT NULL, PRIMARY KEY (map_id, gfx_id, item_id, reason));
-            """
+    with engine_for(db_path).begin() as conn:
+        Base.metadata.create_all(
+            conn,
+            tables=[
+                Base.metadata.tables["gfx_observations"],
+                Base.metadata.tables["gfx_resource_candidates"],
+                Base.metadata.tables["gfx_resource_mapping"],
+                Base.metadata.tables["gfx_mapping_conflicts"],
+            ],
         )
         # databases extracted before the manual-validation layer: add the column in place
-        with contextlib.suppress(sqlite3.OperationalError):
+        existing = {column["name"] for column in inspect(conn).get_columns("gfx_resource_mapping")}
+        if "source" not in existing:
             conn.execute(
-                "ALTER TABLE gfx_resource_mapping ADD COLUMN source TEXT NOT NULL DEFAULT 'auto'"
+                text(
+                    "ALTER TABLE gfx_resource_mapping "
+                    "ADD COLUMN source TEXT NOT NULL DEFAULT 'auto'"
+                )
             )
 
 
 def ensure_manual_schema(db_path: str | Path) -> None:
     """The studio's manual-evidence tables: admin decisions and their full history."""
-    with sqlite3.connect(db_path) as conn:
-        conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS gfx_manual_associations (
-                gfx_id INTEGER NOT NULL, item_id INTEGER NOT NULL,
-                decision TEXT NOT NULL,               -- VALIDATED / REJECTED / AMBIGUOUS
-                confidence REAL NOT NULL DEFAULT 1.0,
-                notes TEXT NOT NULL DEFAULT '',
-                created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-                PRIMARY KEY (gfx_id, item_id));
-            CREATE TABLE IF NOT EXISTS gfx_mapping_history (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                gfx_id INTEGER NOT NULL, item_id INTEGER,
-                event TEXT NOT NULL,                  -- validate / reject / ambiguous / remove
-                old_item_id INTEGER, old_status TEXT, new_status TEXT,
-                source TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
-                created_at TEXT NOT NULL);
-            """
+    with engine_for(db_path).begin() as conn:
+        Base.metadata.create_all(
+            conn,
+            tables=[
+                Base.metadata.tables["gfx_manual_associations"],
+                Base.metadata.tables["gfx_mapping_history"],
+            ],
         )
 
 
 def _manual_by_gfx(db_path: str | Path) -> dict[int, list[tuple[int, str, float]]]:
     """Admin decisions per gfx: ``(item_id, decision, confidence)``; empty when no table."""
-    with sqlite3.connect(db_path) as conn:
-        try:
-            rows = conn.execute(
-                "SELECT gfx_id, item_id, decision, confidence FROM gfx_manual_associations"
-            ).fetchall()
-        except sqlite3.OperationalError:
-            return {}
+    with session_scope(db_path) as session:
+        rows = ManualRepository(session).all_associations()
     out: dict[int, list[tuple[int, str, float]]] = defaultdict(list)
     for gfx, item, decision, confidence in rows:
         out[int(gfx)].append((int(item), str(decision), float(confidence)))
@@ -209,16 +195,12 @@ def _theirs_by_coord(dofus_maps_path: str | Path) -> dict[str, Counter[int]]:
 def _runtime_observations(db_path: str | Path) -> list[tuple]:
     """Exact observations from what the bot confirmed in game (cell_overrides)."""
     coords = _coord(db_path)
+    with session_scope(db_path) as session:
+        rows = CellOverrideRepository(session).all_rows()
     with sqlite3.connect(db_path) as conn:
-        try:
-            rows = conn.execute(
-                "SELECT map_id, cell_id, gfx_id, item_id, source FROM cell_overrides"
-            ).fetchall()
-            subs = {
-                int(r[0]): int(r[1]) for r in conn.execute("SELECT map_id, sub_area_id FROM maps")
-            }
-        except sqlite3.OperationalError:
-            return []
+        subs = {
+            int(r[0]): int(r[1]) for r in conn.execute("SELECT map_id, sub_area_id FROM maps")
+        }
     out = []
     for map_id, cell_id, gfx_id, item_id, source in rows:
         if gfx_id is None or cell_id is None:
@@ -244,11 +226,8 @@ def _runtime_observations(db_path: str | Path) -> list[tuple]:
 
 def _hand_observations(db_path: str | Path) -> list[tuple]:
     """Exact observations from hand labels (gfx_overrides)."""
-    with sqlite3.connect(db_path) as conn:
-        try:
-            rows = conn.execute("SELECT gfx_id, item_id FROM gfx_overrides").fetchall()
-        except sqlite3.OperationalError:
-            return []
+    with session_scope(db_path) as session:
+        rows = ManualRepository(session).hand_labels()
     return [("hand", "*", -1, -1, int(gfx), int(item), "hand_label", 1, -1) for gfx, item in rows]
 
 
@@ -358,11 +337,8 @@ def build_observations(
     if dofus_maps_path is not None:
         rows.extend(_dofus_observations(db_path, dofus_maps_path, valid_items))
     rows.extend(_subarea_observations(db_path, valid_items))
-    with sqlite3.connect(db_path) as conn:
-        conn.execute("DELETE FROM gfx_observations")
-        conn.executemany(
-            "INSERT INTO gfx_observations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", sorted(set(rows))
-        )
+    with session_scope(db_path) as session:
+        ObservationRepository(session).replace_all(sorted(set(rows)))
     return len(rows)
 
 
@@ -372,27 +348,15 @@ def build_observations(
 def aggregate_candidates(db_path: str | Path) -> int:
     """Aggregate observations globally per (gfx, item). Returns the number of candidates."""
     ensure_schema(db_path)
-    with sqlite3.connect(db_path) as conn:
-        rows = conn.execute(
-            """
-            SELECT gfx_id, item_id,
-                   COUNT(*),
-                   COUNT(DISTINCT CASE WHEN coord != '*' THEN coord END),
-                   COUNT(DISTINCT CASE WHEN sub_area_id >= 0 THEN sub_area_id END),
-                   SUM(CASE WHEN source IN ('runtime', 'hand') THEN 1 ELSE 0 END)
-            FROM gfx_observations GROUP BY gfx_id, item_id
-            """
-        ).fetchall()
-        totals = dict(
-            conn.execute("SELECT gfx_id, COUNT(*) FROM gfx_observations GROUP BY gfx_id").fetchall()
-        )
-        conn.execute("DELETE FROM gfx_resource_candidates")
-        conn.executemany(
-            "INSERT INTO gfx_resource_candidates VALUES (?, ?, ?, ?, ?, ?, ?)",
+    with session_scope(db_path) as session:
+        observations = ObservationRepository(session)
+        rows = observations.aggregate_rows()
+        totals = observations.totals_by_gfx()
+        CandidateRepository(session).replace_all(
             [
                 (gfx, item, obs, maps, subs, verified, obs / totals[gfx])
                 for gfx, item, obs, maps, subs, verified in rows
-            ],
+            ]
         )
     return len(rows)
 
@@ -401,18 +365,11 @@ def aggregate_candidates(db_path: str | Path) -> int:
 
 
 def _candidates_by_gfx(db_path: str | Path) -> dict[int, list[Candidate]]:
-    with sqlite3.connect(db_path) as conn:
-        rows = conn.execute(
-            "SELECT gfx_id, item_id, obs_count, maps, subzones, verified_count, share "
-            "FROM gfx_resource_candidates"
-        ).fetchall()
+    with session_scope(db_path) as session:
+        rows = CandidateRepository(session).all_rows()
     out: dict[int, list[Candidate]] = defaultdict(list)
     for gfx, item, obs, maps, subs, verified, share in rows:
-        out[int(gfx)].append(
-            Candidate(
-                int(gfx), int(item), int(obs), int(maps), int(subs), int(verified), float(share)
-            )
-        )
+        out[int(gfx)].append(Candidate(gfx, item, obs, maps, subs, verified, share))
     return out
 
 
@@ -508,14 +465,11 @@ def resolve(
             mapping.setdefault(int(gfx), Resolved(int(gfx), None, UNKNOWN, 0.0))
 
     # runtime overrides that contradict the resolved mapping
-    with sqlite3.connect(db_path) as conn:
-        try:
-            overrides = conn.execute(
-                "SELECT map_id, gfx_id, item_id FROM cell_overrides WHERE gfx_id IS NOT NULL"
-            ).fetchall()
-        except sqlite3.OperationalError:
-            overrides = []
-    for map_id, gfx, item in overrides:
+    with session_scope(db_path) as session:
+        overrides = CellOverrideRepository(session).all_rows()
+    for map_id, _cell, gfx, item, _source in overrides:
+        if gfx is None:
+            continue
         resolved = mapping.get(int(gfx))
         if resolved is not None and resolved.item_id is not None and resolved.item_id != int(item):
             conflicts.append((int(map_id), int(gfx), resolved.item_id, "runtime_disagrees"))
@@ -530,19 +484,14 @@ def resolve(
         if sorted(gfx_counts.values()) != sorted(item_counts.values()):
             conflicts.append((-1, -1, -1, f"count_mismatch coord={key}"))
 
-    with sqlite3.connect(db_path) as conn:
-        conn.execute("DELETE FROM gfx_mapping_conflicts")
-        conn.executemany(
-            "INSERT OR IGNORE INTO gfx_mapping_conflicts VALUES (?, ?, ?, ?)",
-            sorted(set(conflicts)),
-        )
-        conn.execute("DELETE FROM gfx_resource_mapping")
-        conn.executemany(
-            "INSERT INTO gfx_resource_mapping VALUES (?, ?, ?, ?, ?, ?)",
+    with session_scope(db_path) as session:
+        resolver = MappingRepository(session)
+        resolver.replace_conflicts(sorted(set(conflicts)))
+        resolver.replace_mapping(
             [
                 (r.gfx_id, r.item_id, r.status, r.confidence, now, r.source)
                 for r in sorted(mapping.values(), key=lambda r: r.gfx_id)
-            ],
+            ]
         )
     return mapping
 
@@ -567,8 +516,9 @@ def resolve_summary(
             "SELECT COUNT(*) FROM (SELECT DISTINCT map_id, cell_id, gfx_id FROM interactions "
             "WHERE gfx_id IS NOT NULL AND cell_id IS NOT NULL)"
         ).fetchone()[0]
-        observations = conn.execute("SELECT COUNT(*) FROM gfx_observations").fetchone()[0]
-        conflicts = conn.execute("SELECT COUNT(*) FROM gfx_mapping_conflicts").fetchone()[0]
+    with session_scope(db_path) as session:
+        observations = ObservationRepository(session).count()
+        conflicts = MappingRepository(session).conflict_count()
     return {
         "observations": observations,
         "interactions_analyzed": interactions,
