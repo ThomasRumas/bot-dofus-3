@@ -153,7 +153,8 @@ def _build_graph(
     adjacency and are dropped.
 
     shortcut: diagonal (scroll-only) edges replay as a single cardinal hotkey —
-    unverified against the live client; revisit in feature 016 if replays desync.
+    feature 016 replays the carried direction blind (one hotkey + delay, no
+    map-arrival detection); still unverified against the live client.
     """
     coords = {int(m["map_id"]): (int(m["pos_x"]), int(m["pos_y"])) for m in world_maps}
     by_coord: dict[tuple[int, int], list[int]] = {}

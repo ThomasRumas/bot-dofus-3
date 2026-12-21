@@ -17,6 +17,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from bot_dofus_3.application.harvest import HarvestConfig, HarvestRunner
+from bot_dofus_3.application.path_run import PathRunConfig, PathRunner, PathRunStep
 from bot_dofus_3.application.runs import HarvestRunController
 from bot_dofus_3.domain.grid import DofusGridMapper, ViewportConfig
 from bot_dofus_3.infrastructure.capture import capture_window
@@ -73,7 +74,11 @@ def build_studio_app(cfg: StudioConfig) -> FastAPI:
         dofus_worldmaps=cfg.dofus_worldmaps,
         dofus_tiles=cfg.dofus_tiles,
     )
-    runs = HarvestRunController(db_path=str(cfg.db_path), runner_factory=build_harvest_runner)
+    runs = HarvestRunController(
+        db_path=str(cfg.db_path),
+        runner_factory=build_harvest_runner,
+        path_runner_factory=build_path_runner,
+    )
     return create_app(store, maps, cfg.db_path.parent / "maps", runs, cfg.studio_dist)
 
 
@@ -121,6 +126,30 @@ def build_harvest_runner(config: HarvestConfig, should_stop: Callable[[], bool])
         tooltip_box=find_tooltip_box,
         combat_wait=_wait_for_combat,
         should_stop=should_stop,
+    )
+
+
+def build_path_runner(
+    config: PathRunConfig,
+    should_stop: Callable[[], bool],
+    on_progress: Callable[[int, PathRunStep], None],
+) -> PathRunner:
+    """Build the desktop path runner the bot-control API runs in its worker.
+
+    Mirrors :func:`build_harvest_runner`: the only place the path run's desktop
+    wiring is assembled. ``move`` needs no window (the hotkey goes to the
+    foreground); each map's harvest is built by ``build_harvest_runner`` (focus,
+    window, grid, OCR, combat), and ``on_progress`` reports the current map to
+    the run controller.
+    """
+    logger = Logger()
+    return PathRunner(
+        config=config,
+        move_client=DofusClient(logger=logger),
+        harvest_factory=build_harvest_runner,
+        logger=logger,
+        should_stop=should_stop,
+        on_progress=on_progress,
     )
 
 

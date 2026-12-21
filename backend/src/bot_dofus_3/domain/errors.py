@@ -5,6 +5,7 @@ from __future__ import annotations
 __all__ = [
     "CellGfxNotFound",
     "DomainError",
+    "InvalidPathStep",
     "MapNotFound",
     "NoActiveRun",
     "NoHarvestPositions",
@@ -16,6 +17,10 @@ __all__ = [
 
 class DomainError(Exception):
     """Base class for domain failures; the presentation layer translates them to HTTP."""
+
+
+class InvalidPathStep(DomainError):
+    """A non-last path step carries no movement direction, so it cannot be replayed."""
 
 
 class MapNotFound(DomainError):

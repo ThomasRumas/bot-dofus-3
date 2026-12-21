@@ -10,7 +10,11 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+from bot_dofus_3.application.path_run import PathRunStep
+from bot_dofus_3.application.pathing import MAX_ROUTE_MAPS
+from bot_dofus_3.domain.movement import Direction
 
 __all__ = [
     "AssociateResult",
@@ -27,6 +31,7 @@ __all__ = [
     "MappingRow",
     "PathRequest",
     "PathRoute",
+    "PathRunStartRequest",
     "PathStep",
     "Region",
     "ResourceMap",
@@ -175,13 +180,19 @@ class AssociateResult(BaseModel):
 
 
 class HarvestRunStartRequest(BaseModel):
-    """Start one harvest run on a map.
+    """Start one harvest run on a map (single-map mode of ``POST /api/bot/runs``).
 
     ``item_ids`` optionally restricts the sweep to the selected resources
     (intersection with the map's resources); omitted or null sweeps every
     resource the database lists. An empty selection is a client mistake:
     ``min_length`` rejects it with a 422.
+
+    ``extra="forbid"`` keeps this mode exclusive with :class:`PathRunStartRequest`:
+    the two are union members of the endpoint body, and a request carrying both
+    modes' fields (or any unknown field) is a 422 rather than a silent pick.
     """
+
+    model_config = ConfigDict(extra="forbid")
 
     map_x: int
     map_y: int
@@ -204,6 +215,11 @@ class HarvestRunInfo(BaseModel):
     map_y: int | None
     result: HarvestRunResult | None
     error: str | None
+    #: Path-run progress (feature 016): null in single-map mode. ``map_index``
+    #: is 1-based; ``map_x``/``map_y`` are the CURRENT map during a path run.
+    map_id: int | None = None
+    map_index: int | None = None
+    map_count: int | None = None
 
 
 class PathRequest(BaseModel):
@@ -231,6 +247,42 @@ class PathStep(BaseModel):
     pos_y: int
     item_ids: list[int]
     direction: Literal["north", "south", "east", "west"] | None
+
+
+class PathRunStartRequest(BaseModel):
+    """Start one harvest run along an ordered path (path mode of ``POST /api/bot/runs``).
+
+    ``path`` mirrors feature 015's route steps exactly — the same :class:`PathStep`
+    model — and the launch asserts the character is already on the first step
+    (Q6a). The path is ephemeral: generated for preview, sent with the launch,
+    not persisted. ``item_ids`` restricts every map's sweep (intersection with
+    the map's); omitted or null sweeps every resource the database lists. An
+    empty path or more than ``MAX_ROUTE_MAPS`` steps is a client mistake: the
+    ``Annotated`` bounds reject both with a 422. ``extra="forbid"`` keeps this
+    mode exclusive with :class:`HarvestRunStartRequest`.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    path: Annotated[list[PathStep], Field(min_length=1, max_length=MAX_ROUTE_MAPS)]
+    item_ids: Annotated[list[int] | None, Field(min_length=1)] = None
+
+    def to_domain(self) -> list[PathRunStep]:
+        """The path as application steps — the explicit boundary mapping.
+
+        ``world_map`` and the per-step ``item_ids`` stay on the wire (the 015
+        mirror + preview); the runner harvests the global selection intersected
+        with each map's database resources, so they carry no runtime meaning.
+        """
+        return [
+            PathRunStep(
+                map_id=step.map_id,
+                pos_x=step.pos_x,
+                pos_y=step.pos_y,
+                direction=Direction(step.direction) if step.direction is not None else None,
+            )
+            for step in self.path
+        ]
 
 
 class PathRoute(BaseModel):
