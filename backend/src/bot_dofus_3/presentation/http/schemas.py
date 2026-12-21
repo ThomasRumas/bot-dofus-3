@@ -8,9 +8,9 @@ frontend consumes.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 __all__ = [
     "AssociateResult",
@@ -172,10 +172,17 @@ class AssociateResult(BaseModel):
 
 
 class HarvestRunStartRequest(BaseModel):
-    """Start one harvest run on a map."""
+    """Start one harvest run on a map.
+
+    ``item_ids`` optionally restricts the sweep to the selected resources
+    (intersection with the map's resources); omitted or null sweeps every
+    resource the database lists. An empty selection is a client mistake:
+    ``min_length`` rejects it with a 422.
+    """
 
     map_x: int
     map_y: int
+    item_ids: Annotated[list[int] | None, Field(min_length=1)] = None
 
 
 class HarvestRunResult(BaseModel):

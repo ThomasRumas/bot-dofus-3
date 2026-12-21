@@ -38,7 +38,7 @@ class RunInfo:
 class HarvestRunControl(Protocol):
     """The bot-control surface the HTTP API exposes for the single harvest run."""
 
-    def start(self, map_x: int, map_y: int) -> RunInfo: ...
+    def start(self, map_x: int, map_y: int, item_ids: list[int] | None = None) -> RunInfo: ...
 
     def status(self) -> RunInfo: ...
 
@@ -60,13 +60,19 @@ class HarvestRunController:
         self._stop = threading.Event()
         self._info = RunInfo(state="idle", map_x=None, map_y=None, result=None, error=None)
 
-    def start(self, map_x: int, map_y: int) -> RunInfo:
-        """Begin a harvest run in a background worker; reject while one is active."""
+    def start(self, map_x: int, map_y: int, item_ids: list[int] | None = None) -> RunInfo:
+        """Begin a harvest run in a background worker; reject while one is active.
+
+        ``item_ids`` restricts the sweep to the selected resources (intersection
+        with the map's); None sweeps every resource the database lists.
+        """
         with self._lock:
             if self._info.state in ("running", "stopping"):
                 raise RunAlreadyActive("a harvest run is already active")
             self._stop.clear()
-            config = HarvestConfig(map_x=map_x, map_y=map_y, db_path=self._db_path)
+            config = HarvestConfig(
+                map_x=map_x, map_y=map_y, db_path=self._db_path, item_ids=item_ids
+            )
             info = RunInfo(state="running", map_x=map_x, map_y=map_y, result=None, error=None)
             self._info = info
             # The worker only takes the lock once it is done, so starting it here is safe.

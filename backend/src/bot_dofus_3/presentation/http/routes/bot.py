@@ -13,7 +13,7 @@ router = create_api_router(prefix="/api/bot", tags=["bot"])
 
 @router.post("/runs")
 def start_harvest_run(body: HarvestRunStartRequest, runs: RunControlDep) -> HarvestRunInfo:
-    return HarvestRunInfo.model_validate(asdict(runs.start(body.map_x, body.map_y)))
+    return HarvestRunInfo.model_validate(asdict(runs.start(body.map_x, body.map_y, body.item_ids)))
 
 
 @router.get("/runs/current")

@@ -181,6 +181,49 @@ def test_start_returns_running_and_completes(tmp_path: Path) -> None:
     assert client.post("/api/bot/runs/stop").status_code == 409
 
 
+def test_start_with_item_ids_filters_the_sweep(tmp_path: Path) -> None:
+    # The optional resource filter: only the selected resource (400, cell 20)
+    # is swept; 289 is never visited. The request travels schema -> controller
+    # -> config -> runner through the production entry point.
+    client = _make_client(tmp_path)
+    response = client.post("/api/bot/runs", json={"map_x": 6, "map_y": -29, "item_ids": [400]})
+    assert response.status_code == 200
+    assert response.json()["state"] == "running"
+
+    done = _wait_for_state(client, ("completed",))
+    assert done["result"] == {"available": 1, "harvested": 1, "rounds": 1}
+    assert done["error"] is None
+    # The snapshot keeps its shape: the request filter is not echoed.
+    assert set(done) == {"state", "map_x", "map_y", "result", "error"}
+
+
+def test_start_with_null_item_ids_sweeps_everything(tmp_path: Path) -> None:
+    # Backward compatibility: an explicit null behaves like an omitted field —
+    # every resource the database lists on the map is swept.
+    client = _make_client(tmp_path)
+    response = client.post("/api/bot/runs", json={"map_x": 6, "map_y": -29, "item_ids": None})
+    assert response.status_code == 200
+
+    done = _wait_for_state(client, ("completed",))
+    assert done["result"] == {"available": 2, "harvested": 2, "rounds": 2}
+
+
+def test_start_with_empty_item_ids_is_unprocessable(tmp_path: Path) -> None:
+    # Launching with nothing selected is a client mistake: 422, no run started.
+    client = _make_client(tmp_path)
+    response = client.post("/api/bot/runs", json={"map_x": 6, "map_y": -29, "item_ids": []})
+    assert response.status_code == 422
+    assert client.get("/api/bot/runs/current").json()["state"] == "idle"
+
+
+def test_start_with_non_int_item_ids_is_unprocessable(tmp_path: Path) -> None:
+    # Boundary int coercion rejects non-integer selections with a 422.
+    client = _make_client(tmp_path)
+    response = client.post("/api/bot/runs", json={"map_x": 6, "map_y": -29, "item_ids": ["abc"]})
+    assert response.status_code == 422
+    assert client.get("/api/bot/runs/current").json()["state"] == "idle"
+
+
 def test_start_while_running_is_conflict(tmp_path: Path) -> None:
     gate = threading.Event()
     client = _make_client(tmp_path, sleep=_blocking_sleep(gate))

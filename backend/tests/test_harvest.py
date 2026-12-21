@@ -143,6 +143,95 @@ def test_run_respects_max_rounds(tmp_path) -> None:
     assert runner._memory == {10: "collected"}  # only the first resource (289) swept
 
 
+def test_run_with_item_ids_sweeps_only_selected(tmp_path) -> None:
+    # config.item_ids restricts the sweep to the selection: only 400 (cell 20)
+    # is visited; 289 (cell 10) is never touched.
+    db = ResourceDatabase(_two_resource_db(tmp_path))
+    grid = DofusGridMapper(ViewportConfig(1920, 1080))
+    p20 = (int(grid.cell_to_pixel(20)[0]), int(grid.cell_to_pixel(20)[1]))
+    client = FakeClient()
+    runner = HarvestRunner(
+        client=client,
+        capture=lambda: Image.new("RGB", (10, 10), GREEN),
+        db=db,
+        config=_config(item_ids=[400]),
+        ocr=lambda image, lang, near=None: "ble faucher",  # always available
+        sleep=lambda _s: None,
+        grid=grid,
+        combat_detect=lambda image: False,
+    )
+    result = runner.run()
+    assert result == {"available": 1, "harvested": 1, "rounds": 1}
+    assert client.clicked == [p20]
+    assert runner._memory == {20: "collected"}  # cell 10 never visited
+
+
+def test_run_item_ids_outside_map_are_skipped(tmp_path) -> None:
+    # Intersection semantics: unknown/negative ids are skipped; the map's
+    # resources are swept in sorted order (289 then 400), whatever the request
+    # order was.
+    db = ResourceDatabase(_two_resource_db(tmp_path))
+    grid = DofusGridMapper(ViewportConfig(1920, 1080))
+    p10 = (int(grid.cell_to_pixel(10)[0]), int(grid.cell_to_pixel(10)[1]))
+    p20 = (int(grid.cell_to_pixel(20)[0]), int(grid.cell_to_pixel(20)[1]))
+    client = FakeClient()
+    runner = HarvestRunner(
+        client=client,
+        capture=lambda: Image.new("RGB", (10, 10), GREEN),
+        db=db,
+        config=_config(item_ids=[289, 400, 999, -7]),
+        ocr=lambda image, lang, near=None: "ble faucher",  # always available
+        sleep=lambda _s: None,
+        grid=grid,
+        combat_detect=lambda image: False,
+    )
+    result = runner.run()
+    assert result == {"available": 2, "harvested": 2, "rounds": 2}
+    assert client.clicked == [p10, p20]
+
+
+def test_run_item_ids_duplicates_sweep_once(tmp_path) -> None:
+    # Duplicate selections add nothing: each map resource is swept exactly once.
+    db = ResourceDatabase(_two_resource_db(tmp_path))
+    grid = DofusGridMapper(ViewportConfig(1920, 1080))
+    client = FakeClient()
+    runner = HarvestRunner(
+        client=client,
+        capture=lambda: Image.new("RGB", (10, 10), GREEN),
+        db=db,
+        config=_config(item_ids=[400, 400]),
+        ocr=lambda image, lang, near=None: "ble faucher",  # always available
+        sleep=lambda _s: None,
+        grid=grid,
+        combat_detect=lambda image: False,
+    )
+    result = runner.run()
+    assert result == {"available": 1, "harvested": 1, "rounds": 1}
+    assert runner._memory == {20: "collected"}
+
+
+def test_run_item_ids_with_no_map_overlap_is_noop(tmp_path) -> None:
+    # A non-empty selection whose ids are all absent from the map: the run
+    # completes normally with a zero result (same shape as a resource-less map).
+    db = ResourceDatabase(_two_resource_db(tmp_path))
+    grid = DofusGridMapper(ViewportConfig(1920, 1080))
+    client = FakeClient()
+    runner = HarvestRunner(
+        client=client,
+        capture=lambda: Image.new("RGB", (10, 10), GREEN),
+        db=db,
+        config=_config(item_ids=[999]),
+        ocr=lambda image, lang, near=None: "ble faucher",
+        sleep=lambda _s: None,
+        grid=grid,
+        combat_detect=lambda image: False,
+    )
+    result = runner.run()
+    assert result == {"available": 0, "harvested": 0, "rounds": 0}
+    assert client.hovered == []
+    assert client.clicked == []
+
+
 def test_run_with_no_resources_does_nothing(tmp_path) -> None:
     # A map the DB lists no resources for: run() is a no-op, zero result.
     db = ResourceDatabase(_empty_db(tmp_path))

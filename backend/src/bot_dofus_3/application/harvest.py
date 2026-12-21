@@ -48,6 +48,9 @@ class HarvestConfig:
     max_rounds: int | None = None
     #: When set, every hovered tooltip crop is saved here (PNG) for debugging.
     debug_dir: str | None = None
+    #: When set, only these resources are swept (intersection with the map's,
+    #: sorted map order preserved); None sweeps every resource the DB lists.
+    item_ids: list[int] | None = None
 
 
 #: Default RNG shared by runners that do not pass one.
@@ -290,8 +293,10 @@ class HarvestRunner:
     def run(self) -> dict[str, int]:
         """Grid-sweep every resource the database lists on this map, one at a time.
 
-        The grid mapper turns each cell id into a window pixel, so targets come
-        from the database, not from screen scanning: no Y press, no halo
+        With ``config.item_ids`` set, only the selected resources present on the
+        map are swept (see ``_map_resource_ids``). The grid mapper turns each
+        cell id into a window pixel, so targets come from the database, not from
+        screen scanning: no Y press, no halo
         detection. ``sweep_resource`` hovers, OCRs and clicks each cell (pausing
         on combat), and a cell visited in one sweep is never revisited.
 
@@ -317,7 +322,16 @@ class HarvestRunner:
         return {"available": available, "harvested": harvested, "rounds": rounds}
 
     def _map_resource_ids(self) -> list[int]:
-        """Every resource the DB lists on this map, sorted (deterministic order)."""
-        return sorted(
+        """Every resource the DB lists on this map, sorted (deterministic order).
+
+        With ``config.item_ids`` set, only the intersection with the selection
+        is swept: sorted map order is preserved and selected ids absent from
+        the map (unknown or negative included) are skipped.
+        """
+        item_ids = sorted(
             {s.item_id for s in self._db.get_resource_summary(self._config.map_x, self._config.map_y)}
         )
+        if self._config.item_ids is not None:
+            selected = set(self._config.item_ids)
+            item_ids = [item_id for item_id in item_ids if item_id in selected]
+        return item_ids
