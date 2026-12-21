@@ -1,12 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import {
+  generatePath,
   getBotRun,
-  getReviewResources,
-  startBotRun,
+  getJobs,
+  getViewerResources,
+  getWorlds,
+  startPathBotRun,
   stopBotRun,
   type HarvestRunInfo,
-  type ReviewResource,
+  type PathRoute,
+  type PathStep,
+  type ViewerResource,
+  type WorldView,
 } from '@/services/studio/studio'
 import { toast } from 'vue-sonner'
 import { BOT_POLL_MS, isRunActive, useBotStore } from './bot'
@@ -21,24 +27,59 @@ vi.mock('vue-sonner', () => {
 })
 
 const runMock = vi.mocked(getBotRun)
-const resourcesMock = vi.mocked(getReviewResources)
-const startMock = vi.mocked(startBotRun)
+const jobsMock = vi.mocked(getJobs)
+const worldsMock = vi.mocked(getWorlds)
+const resourcesMock = vi.mocked(getViewerResources)
+const generateMock = vi.mocked(generatePath)
+const startMock = vi.mocked(startPathBotRun)
 const stopMock = vi.mocked(stopBotRun)
 const toastErrorMock = vi.mocked(toast.error)
 
 function runInfo(overrides: Partial<HarvestRunInfo> = {}): HarvestRunInfo {
-  return { state: 'idle', map_x: null, map_y: null, result: null, error: null, ...overrides }
+  return {
+    state: 'idle',
+    map_x: null,
+    map_y: null,
+    result: null,
+    error: null,
+    map_id: null,
+    map_index: null,
+    map_count: null,
+    ...overrides,
+  }
 }
 
-const resource: ReviewResource = {
+const resource: ViewerResource = {
   item_id: 5,
-  name_fr: 'Herbe mock',
-  name_en: 'Herb',
+  name: 'Herbe mock',
   level: 1,
-  job: 'Gatherer',
+  job: 'Mineur',
   icon: 5,
-  total: 10,
 }
+
+const world: WorldView = {
+  id: 1,
+  name: 'Monde des Douze',
+  originX: 0,
+  originY: 0,
+  cellW: 1,
+  cellH: 1,
+  width: null,
+  height: null,
+  maxZoom: 5,
+  tileSize: 32,
+}
+
+const step: PathStep = {
+  map_id: 10,
+  world_map: 1,
+  pos_x: 2,
+  pos_y: 3,
+  item_ids: [5],
+  direction: 'north',
+}
+
+const route: PathRoute = { maps: [step], map_count: 1 }
 
 describe('bot store', () => {
   beforeEach(() => {
@@ -51,21 +92,140 @@ describe('bot store', () => {
     vi.useRealTimers()
   })
 
-  it('loads the review resources for the multi-select', async () => {
-    resourcesMock.mockResolvedValue([resource])
+  it('loads the harvesting jobs for the job select', async () => {
+    jobsMock.mockResolvedValue(['Alchimiste', 'Mineur'])
     const store = useBotStore()
 
-    await store.loadResources()
+    await store.loadJobs()
 
-    expect(store.resources).toEqual([resource])
+    expect(store.jobs).toEqual(['Alchimiste', 'Mineur'])
   })
 
-  it('propagates resource load errors to the caller', async () => {
+  it('loads the visible worlds sorted by name (flat zone list)', async () => {
+    worldsMock.mockResolvedValue([
+      { ...world, id: 2, name: 'Incarnam' },
+      { ...world, id: 1, name: 'Monde des Douze' },
+      { ...world, id: 3, name: 'Amakna' },
+    ])
+    const store = useBotStore()
+
+    await store.loadWorlds()
+
+    expect(store.worlds.map((w) => w.name)).toEqual(['Amakna', 'Incarnam', 'Monde des Douze'])
+  })
+
+  it('setJob loads the resources filtered by the job and clears selection + path', async () => {
+    resourcesMock.mockResolvedValue([resource])
+    const store = useBotStore()
+    store.selected = [6]
+    store.path = [step]
+
+    await store.setJob('Mineur')
+
+    expect(resourcesMock).toHaveBeenCalledWith('Mineur')
+    expect(store.resources).toEqual([resource])
+    expect(store.selected).toEqual([])
+    expect(store.path).toBeNull()
+  })
+
+  it('setJob propagates resource-load errors to the caller', async () => {
     resourcesMock.mockRejectedValue(new Error('500: boom'))
     const store = useBotStore()
 
-    await expect(store.loadResources()).rejects.toThrow('500: boom')
-    expect(store.resources).toEqual([])
+    await expect(store.setJob('Mineur')).rejects.toThrow('500')
+  })
+
+  it('setWorld drops the generated path', async () => {
+    const store = useBotStore()
+    store.path = [step]
+
+    store.setWorld(1)
+
+    expect(store.world).toBe(1)
+    expect(store.path).toBeNull()
+  })
+
+  it('toggleResource drops the generated path', () => {
+    const store = useBotStore()
+    store.path = [step]
+
+    store.toggleResource(5, true)
+
+    expect(store.selected).toEqual([5])
+    expect(store.path).toBeNull()
+  })
+
+  it('generatePath posts the world + selection and stores the route', async () => {
+    generateMock.mockResolvedValue(route)
+    const store = useBotStore()
+    store.setWorld(1)
+    store.selected = [5, 6]
+
+    await store.generatePath()
+
+    expect(generateMock).toHaveBeenCalledWith(1, [5, 6])
+    expect(store.path).toEqual(route.maps)
+  })
+
+  it('generatePath propagates errors and keeps the path empty', async () => {
+    generateMock.mockRejectedValue(new Error('422: {"detail":"too long"}'))
+    const store = useBotStore()
+    store.setWorld(1)
+    store.selected = [5]
+
+    await expect(store.generatePath()).rejects.toThrow('422')
+    expect(store.path).toBeNull()
+  })
+
+  it('generatePath does nothing without a zone or a selection', async () => {
+    const store = useBotStore()
+    store.selected = [5]
+    await store.generatePath() // no zone
+    expect(generateMock).not.toHaveBeenCalled()
+
+    store.setWorld(1)
+    store.selected = []
+    await store.generatePath() // no selection
+    expect(generateMock).not.toHaveBeenCalled()
+  })
+
+  it('drops a route that resolves after the zone changed mid-flight', async () => {
+    let resolveRoute: (route: PathRoute) => void = () => {}
+    generateMock.mockImplementationOnce(
+      () => new Promise<PathRoute>((resolve) => (resolveRoute = resolve)),
+    )
+    const store = useBotStore()
+    store.setWorld(1)
+    store.selected = [5]
+    const generating = store.generatePath() // in flight for world 1
+
+    store.setWorld(2) // the zone changed while the request was in flight
+    resolveRoute(route)
+    await generating
+
+    expect(store.path).toBeNull() // the late world-1 route must not resurrect
+  })
+
+  it('startPath posts the path + selection and begins polling', async () => {
+    startMock.mockResolvedValue(runInfo({ state: 'running', map_x: 2, map_y: 3 }))
+    const store = useBotStore()
+    store.path = [step]
+    store.selected = [5]
+
+    await store.startPath()
+
+    expect(startMock).toHaveBeenCalledWith([step], [5])
+    expect(store.run?.state).toBe('running')
+    await vi.advanceTimersByTimeAsync(BOT_POLL_MS)
+    expect(runMock).toHaveBeenCalledTimes(1) // polling keeps the snapshot fresh
+  })
+
+  it('startPath does nothing before a path exists', async () => {
+    const store = useBotStore()
+
+    await store.startPath()
+
+    expect(startMock).not.toHaveBeenCalled()
   })
 
   it('reflects the current run on load and does not poll an idle run', async () => {
@@ -80,7 +240,9 @@ describe('bot store', () => {
   })
 
   it('polls the current run every BOT_POLL_MS while it is active', async () => {
-    runMock.mockResolvedValue(runInfo({ state: 'running', map_x: 3, map_y: 7 }))
+    runMock.mockResolvedValue(
+      runInfo({ state: 'running', map_x: 2, map_y: 3, map_id: 10, map_index: 1, map_count: 4 }),
+    )
     const store = useBotStore()
 
     await store.loadRun()
@@ -88,14 +250,13 @@ describe('bot store', () => {
 
     expect(runMock).toHaveBeenCalledTimes(3) // the initial load plus two polls
     expect(store.run?.state).toBe('running')
+    expect(store.run?.map_index).toBe(1)
   })
 
   it('stops polling once the run reaches a terminal state', async () => {
     runMock.mockResolvedValueOnce(runInfo({ state: 'running' })).mockResolvedValue(
       runInfo({
         state: 'completed',
-        map_x: 3,
-        map_y: 7,
         result: { available: 10, harvested: 8, rounds: 2 },
       }),
     )
@@ -124,26 +285,13 @@ describe('bot store', () => {
     expect(runMock).toHaveBeenCalledTimes(callsAfterFailure) // no loop after the failure
   })
 
-  it('starts the run with the selected item ids and begins polling', async () => {
-    startMock.mockResolvedValue(runInfo({ state: 'running', map_x: 3, map_y: 7 }))
-    const store = useBotStore()
-    store.selected = [5, 6]
-
-    await store.start(3, 7)
-
-    expect(startMock).toHaveBeenCalledWith(3, 7, [5, 6])
-    expect(store.run?.state).toBe('running')
-    await vi.advanceTimersByTimeAsync(BOT_POLL_MS)
-    expect(runMock).toHaveBeenCalledTimes(1) // polling keeps the snapshot fresh
-  })
-
   it('stops the run and keeps polling until the cooperative stop lands', async () => {
-    stopMock.mockResolvedValue(runInfo({ state: 'stopping', map_x: 3, map_y: 7 }))
+    stopMock.mockResolvedValue(runInfo({ state: 'stopping', map_x: 2, map_y: 3 }))
     runMock.mockResolvedValue(
       runInfo({
         state: 'stopped',
-        map_x: 3,
-        map_y: 7,
+        map_x: 2,
+        map_y: 3,
         result: { available: 1, harvested: 0, rounds: 1 },
       }),
     )

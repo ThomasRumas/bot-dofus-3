@@ -1,12 +1,17 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
 import {
+  generatePath as requestPath,
   getBotRun,
-  getReviewResources,
-  startBotRun,
+  getJobs,
+  getViewerResources,
+  getWorlds,
+  startPathBotRun,
   stopBotRun,
   type HarvestRunInfo,
-  type ReviewResource,
+  type PathStep,
+  type ViewerResource,
+  type WorldView,
 } from '@/services/studio/studio'
 import { errMessage, toastError } from '@/lib/toast'
 
@@ -20,8 +25,14 @@ export function isRunActive(info: HarvestRunInfo | null): boolean {
 
 export const useBotStore = defineStore('bot', () => {
   const run = ref<HarvestRunInfo | null>(null)
-  const resources = ref<ReviewResource[]>([])
+  const jobs = ref<string[]>([])
+  const job = ref<string | null>(null)
+  const resources = ref<ViewerResource[]>([])
   const selected = ref<number[]>([])
+  const worlds = ref<WorldView[]>([])
+  const world = ref<number | null>(null)
+  /** The generated route steps; null until generated, cleared whenever the inputs that shaped it change. */
+  const path = ref<PathStep[] | null>(null)
 
   let timer: ReturnType<typeof setInterval> | null = null
   // The store outlives the view: a poll/start resolving after unmount must not
@@ -61,9 +72,54 @@ export const useBotStore = defineStore('bot', () => {
     else stopPolling()
   }
 
-  /** Fetch the resource list for the multi-select; errors propagate to the caller. */
+  /** Fetch the harvesting jobs (Alchimiste, Bûcheron, …) of the job select. */
+  async function loadJobs() {
+    jobs.value = await getJobs()
+  }
+
+  /** Fetch the visible worlds, flat and sorted by name (the zone select). */
+  async function loadWorlds() {
+    const list = await getWorlds()
+    worlds.value = [...list].sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  /** Fetch the resources of the selected job; errors propagate to the caller. */
   async function loadResources() {
-    resources.value = await getReviewResources()
+    resources.value = await getViewerResources(job.value ?? undefined)
+  }
+
+  /** Pick the job: the selection and any generated path belong to the old job — drop both. */
+  async function setJob(next: string | null) {
+    job.value = next
+    selected.value = []
+    path.value = null
+    await loadResources()
+  }
+
+  /** Pick the zone: the route was generated for the old zone — drop it. */
+  function setWorld(next: number | null) {
+    world.value = next
+    path.value = null
+  }
+
+  /** Toggle one resource; any change invalidates the generated path. */
+  function toggleResource(itemId: number, checked: boolean | 'indeterminate') {
+    const next = selected.value.filter((id) => id !== itemId)
+    if (checked === true) next.push(itemId)
+    selected.value = next
+    path.value = null
+  }
+
+  /** Generate the route for the zone + selection; errors propagate to the caller. */
+  async function generatePath() {
+    if (world.value == null || selected.value.length === 0) return
+    const reqWorld = world.value
+    const reqSelection = [...selected.value]
+    const route = await requestPath(reqWorld, reqSelection)
+    // A job/zone/resource change while the request was in flight invalidated the
+    // inputs — drop the late route instead of resurrecting a stale path.
+    if (world.value !== reqWorld || selected.value.join(',') !== reqSelection.join(',')) return
+    path.value = route.maps
   }
 
   /** Fetch the current run; polls while it stays active, stops on terminal states. */
@@ -72,9 +128,10 @@ export const useBotStore = defineStore('bot', () => {
     syncPolling()
   }
 
-  /** Launch the bot on the selected resources; the view validates coords and selection. */
-  async function start(mapX: number, mapY: number) {
-    run.value = await startBotRun(mapX, mapY, [...selected.value])
+  /** Launch the path run ("my character is on map 1 — go"); a path must exist. */
+  async function startPath() {
+    if (path.value == null) return
+    run.value = await startPathBotRun(path.value, [...selected.value])
     syncPolling()
   }
 
@@ -86,11 +143,22 @@ export const useBotStore = defineStore('bot', () => {
 
   return {
     run,
+    jobs,
+    job,
     resources,
     selected,
+    worlds,
+    world,
+    path,
+    loadJobs,
+    loadWorlds,
     loadResources,
+    setJob,
+    setWorld,
+    toggleResource,
+    generatePath,
     loadRun,
-    start,
+    startPath,
     stop,
     stopPolling,
     setViewMounted,

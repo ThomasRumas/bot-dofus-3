@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   associateCell,
+  generatePath,
   getBotRun,
   getDashboard,
   getHarvest,
+  getJobs,
   getMapAt,
   getMapCells,
   getReviewRegions,
@@ -11,7 +13,7 @@ import {
   getResourceMaps,
   getViewerResources,
   getWorlds,
-  startBotRun,
+  startPathBotRun,
   stopBotRun,
 } from './studio'
 
@@ -54,6 +56,20 @@ describe('studio service', () => {
       '/api/viewer/worlds',
       '/api/viewer/resources',
     ])
+  })
+
+  it('requests the harvesting jobs', async () => {
+    const fetchMock = stubFetch(ok(['Alchimiste']))
+    await getJobs()
+    expect(fetchMock).toHaveBeenCalledWith('/api/viewer/jobs', {
+      headers: { 'Content-Type': 'application/json' },
+    })
+  })
+
+  it('requests the resources filtered by job', async () => {
+    const fetchMock = stubFetch(ok([]))
+    await getViewerResources('Mineur')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/viewer/resources?job=Mineur')
   })
 
   it('requests harvest positions of one world', async () => {
@@ -112,13 +128,27 @@ describe('studio service', () => {
     })
   })
 
-  it('posts the bot run start with the map coordinates and the item ids', async () => {
+  it('posts the path generation with the world and the selected item ids', async () => {
+    const fetchMock = stubFetch(ok({ maps: [], map_count: 0 }))
+    await generatePath(3, [5, 6])
+    expect(fetchMock).toHaveBeenCalledWith('/api/path', {
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+      body: JSON.stringify({ world: 3, item_ids: [5, 6] }),
+    })
+  })
+
+  it('posts the path-mode bot run with the steps and the global item ids', async () => {
     const fetchMock = stubFetch(ok({ state: 'running' }))
-    await startBotRun(3, 7, [5, 6])
+    const path = [
+      { map_id: 10, world_map: 1, pos_x: 2, pos_y: 3, item_ids: [5], direction: 'north' as const },
+      { map_id: 11, world_map: 1, pos_x: 2, pos_y: 2, item_ids: [5], direction: null },
+    ]
+    await startPathBotRun(path, [5])
     expect(fetchMock).toHaveBeenCalledWith('/api/bot/runs', {
       headers: { 'Content-Type': 'application/json' },
       method: 'POST',
-      body: JSON.stringify({ map_x: 3, map_y: 7, item_ids: [5, 6] }),
+      body: JSON.stringify({ path, item_ids: [5] }),
     })
   })
 

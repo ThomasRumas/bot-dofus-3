@@ -80,6 +80,27 @@ export type HarvestRunInfo = {
   map_y: number | null
   result: HarvestRunResult | null
   error: string | null
+  /** Path-run progress (feature 016); null in single-map mode. map_index is 1-based. */
+  map_id: number | null
+  map_index: number | null
+  map_count: number | null
+}
+
+export type PathDirection = 'north' | 'south' | 'east' | 'west'
+
+/** One map visit of the route; direction is the move to the NEXT map (null on the last). */
+export type PathStep = {
+  map_id: number
+  world_map: number
+  pos_x: number
+  pos_y: number
+  item_ids: number[]
+  direction: PathDirection | null
+}
+
+export type PathRoute = {
+  maps: PathStep[]
+  map_count: number
 }
 
 export type Region = {
@@ -131,8 +152,13 @@ export function getWorlds(): Promise<WorldView[]> {
   return apiGet<WorldView[]>('/api/viewer/worlds')
 }
 
-export function getViewerResources(): Promise<ViewerResource[]> {
-  return apiGet<ViewerResource[]>('/api/viewer/resources')
+export function getViewerResources(job?: string): Promise<ViewerResource[]> {
+  const query = job != null ? `?job=${encodeURIComponent(job)}` : ''
+  return apiGet<ViewerResource[]>(`/api/viewer/resources${query}`)
+}
+
+export function getJobs(): Promise<string[]> {
+  return apiGet<string[]>('/api/viewer/jobs')
 }
 
 export function getHarvest(world: number): Promise<HarvestPosition[]> {
@@ -165,19 +191,23 @@ export function getBotRun(): Promise<HarvestRunInfo> {
   return apiGet<HarvestRunInfo>('/api/bot/runs/current')
 }
 
-export function startBotRun(
-  mapX: number,
-  mapY: number,
-  itemIds: number[],
-): Promise<HarvestRunInfo> {
-  return apiGet<HarvestRunInfo>('/api/bot/runs', {
+export function stopBotRun(): Promise<HarvestRunInfo> {
+  return apiGet<HarvestRunInfo>('/api/bot/runs/stop', { method: 'POST' })
+}
+
+export function generatePath(world: number, itemIds: number[]): Promise<PathRoute> {
+  return apiGet<PathRoute>('/api/path', {
     method: 'POST',
-    body: JSON.stringify({ map_x: mapX, map_y: mapY, item_ids: itemIds }),
+    body: JSON.stringify({ world, item_ids: itemIds }),
   })
 }
 
-export function stopBotRun(): Promise<HarvestRunInfo> {
-  return apiGet<HarvestRunInfo>('/api/bot/runs/stop', { method: 'POST' })
+/** Path mode of POST /api/bot/runs: the generated steps + the global resource selection. */
+export function startPathBotRun(path: PathStep[], itemIds: number[]): Promise<HarvestRunInfo> {
+  return apiGet<HarvestRunInfo>('/api/bot/runs', {
+    method: 'POST',
+    body: JSON.stringify({ path, item_ids: itemIds }),
+  })
 }
 
 export function associateCell(

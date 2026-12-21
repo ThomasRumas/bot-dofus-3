@@ -8,39 +8,41 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 
 const store = useBotStore()
-const { run, resources, selected } = storeToRefs(store)
+const { run, jobs, job, resources, selected, worlds, world, path } = storeToRefs(store)
 
-const mapX = ref('')
-const mapY = ref('')
 const resourceFilter = ref('')
-
-// Manual coordinates: whole numbers ≥ 0 only (the POST body takes ints).
-const coordsValid = computed(() => /^\d+$/.test(mapX.value) && /^\d+$/.test(mapY.value))
-const coordsTouched = computed(() => mapX.value !== '' || mapY.value !== '')
 
 const filteredResources = computed(() => {
   const needle = resourceFilter.value.trim().toLowerCase()
   if (!needle) return resources.value
-  return resources.value.filter(
-    (resource) =>
-      resource.name_fr.toLowerCase().includes(needle) ||
-      resource.name_en.toLowerCase().includes(needle),
-  )
+  return resources.value.filter((resource) => resource.name.toLowerCase().includes(needle))
 })
 
 const runActive = computed(() => isRunActive(run.value))
-// D2: launching requires at least one selected resource; no accidental full-map sweeps.
-const canLaunch = computed(() => coordsValid.value && selected.value.length > 0 && !runActive.value)
+// Generate needs a zone + at least one resource; Start needs a generated path and no active run.
+const canGenerate = computed(() => world.value != null && selected.value.length > 0)
+const canStart = computed(() => path.value != null && !runActive.value)
+const firstStep = computed(() => path.value?.[0] ?? null)
 
-function toggleResource(itemId: number, checked: boolean | 'indeterminate') {
-  const next = selected.value.filter((id) => id !== itemId)
-  if (checked === true) next.push(itemId)
-  selected.value = next
-}
+const jobModel = computed({
+  get: () => job.value ?? '',
+  set: (value: string) => void onJob(value),
+})
+const worldModel = computed({
+  get: () => (world.value != null ? String(world.value) : ''),
+  set: (value: string) => store.setWorld(value === '' ? null : Number(value)),
+})
 
-// 409 bodies are {"detail": "..."} inside the apiGet error message ("409: {...}").
+// 409/422 bodies are {"detail": "..."} inside the apiGet error message ("409: {...}").
 function detailOf(error: unknown): string {
   const message = errMessage(error)
   const match = message.match(/^\d+: (.*)$/s)
@@ -55,6 +57,14 @@ function detailOf(error: unknown): string {
   return message
 }
 
+async function onJob(value: string) {
+  try {
+    await store.setJob(value === '' ? null : value)
+  } catch (error) {
+    toastError(errMessage(error))
+  }
+}
+
 // On any launch/stop failure, refresh the current run so a 409 (RunAlreadyActive /
 // NoActiveRun) surfaces the run the server actually has.
 async function refreshRun() {
@@ -65,11 +75,22 @@ async function refreshRun() {
   }
 }
 
-async function launch() {
-  if (!canLaunch.value) return
+async function generate() {
+  if (!canGenerate.value) return
   try {
-    await store.start(Number(mapX.value), Number(mapY.value))
-    toastSuccess('Harvest run started')
+    await store.generatePath()
+  } catch (error) {
+    // The three path 422s (RouteTooLong / NoHarvestPositions / UnreachableMaps)
+    // carry their full explanation in detail — surface it verbatim.
+    toastError(detailOf(error))
+  }
+}
+
+async function start() {
+  if (!canStart.value) return
+  try {
+    await store.startPath()
+    toastSuccess('Path run started')
   } catch (error) {
     toastError(detailOf(error))
     await refreshRun()
@@ -84,6 +105,11 @@ async function stopRun() {
     toastError(detailOf(error))
     await refreshRun()
   }
+}
+
+// The preview names the resources each map holds; the loaded job's list knows them.
+function resourceName(itemId: number): string {
+  return resources.value.find((resource) => resource.item_id === itemId)?.name ?? `#${itemId}`
 }
 
 const badgeVariant = computed(() => {
@@ -104,7 +130,12 @@ const badgeVariant = computed(() => {
 onMounted(async () => {
   store.setViewMounted(true)
   try {
-    await store.loadResources()
+    await store.loadJobs()
+  } catch (error) {
+    toastError(errMessage(error))
+  }
+  try {
+    await store.loadWorlds()
   } catch (error) {
     toastError(errMessage(error))
   }
@@ -127,41 +158,24 @@ onUnmounted(() => {
       <CardHeader>
         <CardTitle>Launch harvest</CardTitle>
         <CardDescription>
-          One map, manual coordinates; pick the resources to harvest (none selected cannot launch).
+          Pick a job, its resources and a zone; the path is previewed before launch. Max 50 maps,
+          one zone.
         </CardDescription>
       </CardHeader>
       <CardContent class="space-y-4">
-        <div class="grid grid-cols-2 gap-4">
-          <div class="space-y-1.5">
-            <label class="text-sm font-medium" for="bot-map-x">Map X</label>
-            <Input
-              id="bot-map-x"
-              v-model="mapX"
-              type="number"
-              min="0"
-              step="1"
-              placeholder="e.g. 3"
-            />
-          </div>
-          <div class="space-y-1.5">
-            <label class="text-sm font-medium" for="bot-map-y">Map Y</label>
-            <Input
-              id="bot-map-y"
-              v-model="mapY"
-              type="number"
-              min="0"
-              step="1"
-              placeholder="e.g. 7"
-            />
-          </div>
+        <div class="space-y-1.5">
+          <label class="text-sm font-medium" for="bot-job">Job</label>
+          <Select v-model="jobModel" data-testid="job-select">
+            <SelectTrigger id="bot-job" class="w-full">
+              <SelectValue placeholder="Select a job" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem v-for="name in jobs" :id="`job-${name}`" :key="name" :value="name">
+                {{ name }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
         </div>
-        <p
-          v-if="coordsTouched && !coordsValid"
-          class="text-sm text-destructive"
-          data-testid="coords-error"
-        >
-          Coordinates must be whole numbers ≥ 0.
-        </p>
 
         <div class="space-y-1.5">
           <label class="text-sm font-medium" for="bot-resource-filter">Resources</label>
@@ -178,12 +192,12 @@ onUnmounted(() => {
               <Checkbox
                 :model-value="selected.includes(resource.item_id)"
                 :data-item="resource.item_id"
-                @update:model-value="toggleResource(resource.item_id, $event)"
+                @update:model-value="store.toggleResource(resource.item_id, $event)"
               />
               <span>
-                {{ resource.name_fr }}
+                {{ resource.name }}
                 <span class="text-muted-foreground">
-                  ({{ resource.name_en }} · #{{ resource.item_id
+                  (#{{ resource.item_id
                   }}<template v-if="resource.level != null"> · lv {{ resource.level }}</template
                   ><template v-if="resource.job"> · {{ resource.job }}</template
                   >)
@@ -191,7 +205,13 @@ onUnmounted(() => {
               </span>
             </label>
             <p v-if="!filteredResources.length" class="px-2 py-1.5 text-sm text-muted-foreground">
-              {{ resources.length ? 'No resources match the filter.' : 'No resources available.' }}
+              {{
+                job == null
+                  ? 'Select a job first.'
+                  : resources.length
+                    ? 'No resources match the filter.'
+                    : 'No resources available.'
+              }}
             </p>
           </div>
           <p class="text-sm text-muted-foreground" data-testid="selection-count">
@@ -199,12 +219,73 @@ onUnmounted(() => {
           </p>
         </div>
 
-        <Button :disabled="!canLaunch" data-testid="launch-button" @click="launch">
-          Launch harvest
+        <div class="space-y-1.5">
+          <label class="text-sm font-medium" for="bot-world">Zone</label>
+          <Select v-model="worldModel" data-testid="zone-select">
+            <SelectTrigger id="bot-world" class="w-full">
+              <SelectValue placeholder="Select a zone" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem
+                v-for="zone in worlds"
+                :id="`zone-${zone.id}`"
+                :key="zone.id"
+                :value="String(zone.id)"
+              >
+                {{ zone.name }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <Button :disabled="!canGenerate" data-testid="generate-button" @click="generate">
+          Generate path
         </Button>
         <p v-if="runActive" class="text-sm text-muted-foreground">
           A run is active — stop it before launching again.
         </p>
+      </CardContent>
+    </Card>
+
+    <Card v-if="path">
+      <CardHeader>
+        <CardTitle>Path preview</CardTitle>
+        <CardDescription data-testid="path-count">
+          {{ path.length }} maps — max 50 maps, one zone.
+        </CardDescription>
+      </CardHeader>
+      <CardContent class="space-y-4">
+        <ol class="space-y-1" data-testid="path-list">
+          <li
+            v-for="(step, index) in path"
+            :key="`${step.map_id}-${index}`"
+            class="rounded-sm border p-2 text-sm"
+            data-testid="path-step"
+          >
+            <span class="font-medium">{{ index + 1 }}. Map {{ step.map_id }}</span>
+            <span class="text-muted-foreground">
+              (world map {{ step.world_map }} · {{ step.pos_x }}, {{ step.pos_y }})
+            </span>
+            <p v-if="step.item_ids.length" class="text-muted-foreground">
+              Holds: {{ step.item_ids.map(resourceName).join(', ') }}
+            </p>
+            <p class="text-muted-foreground" data-testid="step-direction">
+              <template v-if="step.direction">Next: {{ step.direction }}</template>
+              <template v-else>End of path</template>
+            </p>
+          </li>
+        </ol>
+
+        <div class="space-y-2">
+          <p v-if="firstStep" class="text-sm" data-testid="first-map">
+            Stand on map {{ firstStep.map_id }} (world map {{ firstStep.world_map }},
+            {{ firstStep.pos_x }}, {{ firstStep.pos_y }}) — the path starts there.
+          </p>
+          <Button :disabled="!canStart" data-testid="start-button" @click="start">Start</Button>
+          <p class="text-sm text-muted-foreground">
+            Start means: my character is on map 1 of the path — go.
+          </p>
+        </div>
       </CardContent>
     </Card>
 
@@ -219,6 +300,15 @@ onUnmounted(() => {
         </CardDescription>
       </CardHeader>
       <CardContent class="space-y-3">
+        <p v-if="run.map_index != null && run.map_count != null" data-testid="run-progress">
+          Map {{ run.map_index }}/{{ run.map_count }}
+          <template v-if="run.map_id != null">
+            — map {{ run.map_id
+            }}<template v-if="run.map_x != null && run.map_y != null">
+              ({{ run.map_x }}, {{ run.map_y }})</template
+            >
+          </template>
+        </p>
         <p v-if="run.result" data-testid="run-result">
           Harvested {{ run.result.harvested }}/{{ run.result.available }} over
           {{ run.result.rounds }} round{{ run.result.rounds === 1 ? '' : 's' }}.

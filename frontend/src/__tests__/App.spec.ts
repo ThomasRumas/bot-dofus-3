@@ -25,6 +25,7 @@ vi.mock('@/services/studio/studio', () => ({
   getDashboard: vi.fn<() => Promise<unknown[]>>(async () => []),
   getWorlds: vi.fn<() => Promise<unknown[]>>(async () => []),
   getViewerResources: vi.fn<() => Promise<unknown[]>>(async () => []),
+  getJobs: vi.fn<() => Promise<unknown[]>>(async () => []),
   getHarvest: vi.fn<() => Promise<unknown[]>>(async () => []),
   getMapAt: vi.fn<() => Promise<Record<string, number>>>(async () => ({
     map_id: 1,
@@ -50,9 +51,16 @@ vi.mock('@/services/studio/studio', () => ({
     map_y: null,
     result: null,
     error: null,
+    map_id: null,
+    map_index: null,
+    map_count: null,
   })),
-  startBotRun: vi.fn<() => Promise<Record<string, unknown>>>(async () => ({})),
   stopBotRun: vi.fn<() => Promise<Record<string, unknown>>>(async () => ({})),
+  generatePath: vi.fn<() => Promise<Record<string, unknown>>>(async () => ({
+    maps: [],
+    map_count: 0,
+  })),
+  startPathBotRun: vi.fn<() => Promise<Record<string, unknown>>>(async () => ({})),
 }))
 
 enableAutoUnmount(afterEach)
