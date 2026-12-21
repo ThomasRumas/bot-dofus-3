@@ -21,7 +21,8 @@ from bot_dofus_3.services.farm import (
 )
 from bot_dofus_3.services.movement import Direction
 
-FARM_EXAMPLE = Path("examples/farm_example.json")
+# examples/ stays at the repo root: backend/tests -> backend -> repo root.
+FARM_EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "farm_example.json"
 
 
 class FakeClient:

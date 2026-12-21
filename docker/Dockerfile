@@ -20,17 +20,19 @@ RUN uv python install 3.14
 WORKDIR /app
 
 # Python dependencies + the bot package, installed into .venv at build time.
-# README.md is required by the uv_build backend (pyproject references it).
-COPY pyproject.toml uv.lock README.md ./
-COPY src ./src
+# The repo-root README.md is required by the uv_build backend
+# (backend/pyproject.toml references it as ../README.md).
+COPY backend/pyproject.toml backend/uv.lock ./
+COPY README.md /README.md
+COPY backend/src ./src
 RUN uv sync --no-dev
 
 # --- .NET tool: pre-build the client extractor so the job never recompiles ---
-COPY tools/map-extractor ./tools/map-extractor
+COPY backend/tools/map-extractor ./tools/map-extractor
 RUN dotnet publish tools/map-extractor -c Release -o /opt/map-extractor
 
 # Pipeline scripts + entrypoint
-COPY scripts ./scripts
+COPY backend/scripts ./scripts
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 

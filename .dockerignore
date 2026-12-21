@@ -9,7 +9,7 @@ __pycache__
 data/
 examples/
 docs/
-tools/*/bin
-tools/*/obj
+backend/tools/*/bin
+backend/tools/*/obj
 column
 .DS_Store

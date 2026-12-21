@@ -3,8 +3,8 @@
 **Scope.** How `bot-dofus-3` builds its **own** SQLite database from a local Dofus 3 Unity
 client (no dependency on [dofus-sqlite](https://github.com/ledouxm/dofus-sqlite)), and how a
 harvestable resource ends up tied to the **cell** it sits on. Grounded in the client bundles
-under `…/Ankama/Games/dofus/DofusContent/Content/` and the code in `tools/map-extractor` and
-`src/bot_dofus_3/services/map_resources.py`.
+under `…/Ankama/Games/dofus/DofusContent/Content/` and the code in `backend/tools/map-extractor` and
+`backend/src/bot_dofus_3/services/map_resources.py`.
 
 **Reader.** Developers changing the extractor, the resource database, or the farm loop.
 
@@ -59,15 +59,15 @@ dofus-maps.com.
 
 ## 2. Extract our own database
 
-`tools/map-extractor` (C#, .NET 8, AssetsTools.NET 3.0.5 + Microsoft.Data.Sqlite) writes one
+`backend/tools/map-extractor` (C#, .NET 8, AssetsTools.NET 3.0.5 + Microsoft.Data.Sqlite) writes one
 SQLite file, `data/map_resources.sqlite` (gitignored, ~430 MB):
 
 ```bash
 export DOTNET_ROOT="$HOME/.dotnet" && export PATH="$HOME/.dotnet:$PATH"
-cd tools/map-extractor
+cd backend/tools/map-extractor
 dotnet run -c Release -- \
   "/Volumes/DOCUMENTS/Users/thomas/Library/Application Support/Ankama/Games/dofus/DofusContent/Content" \
-  ../../data/map_resources.sqlite
+  ../../../data/map_resources.sqlite
 ```
 
 What lands in the file:
@@ -236,8 +236,8 @@ The steps after extraction are all idempotent. The primary pipeline is what the 
 (section 6); locally with `uv`:
 
 ```bash
-uv run python scripts/fetch_dofus_maps.py        # dofus-maps cache (4 JSONs) + marker icons
-uv run python scripts/build_gfx_mapping.py       # observations + candidates + mapping + conflicts (stdout summary)
+uv run --project backend python backend/scripts/fetch_dofus_maps.py        # dofus-maps cache (4 JSONs) + marker icons
+uv run --project backend python backend/scripts/build_gfx_mapping.py       # observations + candidates + mapping + conflicts (stdout summary)
 ```
 
 Hand labels refine the ambiguous graphics: the studio's validate writes `gfx_overrides`
@@ -248,7 +248,7 @@ labels file directly.
 
 ## 5. What the bot gets
 
-`src/bot_dofus_3/services/map_resources.py`:
+`backend/src/bot_dofus_3/services/map_resources.py`:
 
 | Call | Answers |
 | --- | --- |
@@ -293,7 +293,7 @@ The entrypoint runs three idempotent steps into `$DATA_DIR` (default `/data`):
 
 `DOFUS_CONTENT` (the client `Content` dir) and `DATA_DIR` are env vars; the entrypoint auto-detects
 `/dofus/Content` or `/dofus/DofusContent/Content` when `DOFUS_CONTENT` is unset. Re-run
-`scripts/fetch_dofus_maps.py` any time the site updates, then step 3 again.
+`backend/scripts/fetch_dofus_maps.py` any time the site updates, then step 3 again.
 
 ---
 

@@ -11,8 +11,8 @@ Files pulled:
 Map terrain tiles are NOT downloaded: the viewer streams them on demand from
 ``https://dofus-maps.com/tiles/<worldId>/<z>/<x>_<y>.webp`` (same as dofus-maps itself).
 
-Usage:
-    uv run python scripts/fetch_dofus_maps.py [out_dir] [--db <sqlite>]
+Usage (from the repo root):
+    uv run --project backend python backend/scripts/fetch_dofus_maps.py [out_dir] [--db <sqlite>]
 
 The Docker entrypoint runs this at runtime, so the viewer works with network access.
 """

@@ -2,7 +2,7 @@
 name = "bot-dofus-3"
 version = "0.1.0"
 description = "Add your description here"
-readme = "README.md"
+readme = "../README.md"
 authors = [
     { name = "Thomas Rumas", email = "thomas@rumas.fr" }
 ]

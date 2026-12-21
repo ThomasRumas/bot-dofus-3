@@ -25,7 +25,8 @@ What is **not** done yet: multi-map routing is config-driven only (no autonomous
 
 ## How it works
 
-The code is split into small, testable services under `src/bot_dofus_3/services/`:
+The code is split into small, testable services under `backend/src/bot_dofus_3/services/`
+(the Python project root is `backend/`):
 
 | Service | Responsibility |
 | --- | --- |
@@ -56,11 +57,15 @@ The code is split into small, testable services under `src/bot_dofus_3/services/
 
 ## Installation
 
-Clone the repo, then install the dependencies:
+Clone the repo, then install the dependencies (the uv project lives in `backend/`):
 
 ```bash
+cd backend
 uv sync
 ```
+
+Commands below are run from the repo root with `--project backend` unless stated
+otherwise, so the `data/` and `examples/` folders resolve at their repo-root locations.
 
 ## Building the harvest database
 
@@ -88,14 +93,14 @@ That builds the image and runs three idempotent steps into `./data`:
 
 The same steps run locally with `uv` if you prefer (see
 `docs/data/harvest-resources.md` §6 for the details and the mermaid flow). The bot itself still
-runs locally with `uv run python -m bot_dofus_3.cli`.
+runs locally with `uv run --project backend python -m bot_dofus_3.cli`.
 
 ## Usage
 
 Start the bot:
 
 ```bash
-uv run python -m bot_dofus_3.cli
+uv run --project backend python -m bot_dofus_3.cli
 ```
 
 Then follow the on-screen instructions:
@@ -112,7 +117,7 @@ The path, direction order, occurrence count and delays are read from a JSON conf
 Position your character on the target map, then run the harvest loop:
 
 ```bash
-uv run python -m bot_dofus_3.harvest_cli --x 6 --y -29
+uv run --project backend python -m bot_dofus_3.harvest_cli --x 6 --y -29
 ```
 
 Options:
@@ -133,12 +138,13 @@ See `docs/harvest-loop.md` for the full flow diagram.
 
 ## Development
 
-Run the tests, linter and type checker:
+Run the tests, linter and type checker from the `backend/` project root:
 
 ```bash
-uv run pytest      # test suite
-uv run ruff        # linter
-uv run ty          # type checker
+cd backend
+uv run pytest          # test suite
+uv run ruff check .    # linter
+uv run ty check .      # type checker
 ```
 
 ## GFX Mapping Administration Studio
@@ -157,7 +163,7 @@ Administrator decisions are stored as manual evidence (`gfx_manual_associations`
 re-applied by the tier scorer on every rebuild.
 
 ```bash
-uv run python -m bot_dofus_3.studio              # http://127.0.0.1:8000
+uv run --project backend python -m bot_dofus_3.studio   # http://127.0.0.1:8000
 ```
 
 See `docs/studio.md` for the data model, confidence tiers and limits.

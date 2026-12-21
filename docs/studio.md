@@ -9,14 +9,14 @@ every rebuild. The studio is three screens: dashboard, review and map viewer.
 ## Run it
 
 ```bash
-uv run python -m bot_dofus_3.studio          # http://127.0.0.1:8000
+uv run --project backend python -m bot_dofus_3.studio   # http://127.0.0.1:8000
 ```
 
 Options: `--db`, `--dofus-maps`, `--dofus-resources`, `--host`, `--port`. On startup the
 studio migrates the database in place (idempotent): adds the `source` column to
 `gfx_resource_mapping` and creates the manual tables. The dofus-maps cache (4 JSONs) and
 the marker icons (`data/maps/icons/`) are produced by the data job
-(`scripts/fetch_dofus_maps.py`); the viewer streams terrain tiles on demand.
+(`backend/scripts/fetch_dofus_maps.py`); the viewer streams terrain tiles on demand.
 
 ## Screens
 
@@ -55,7 +55,7 @@ Status follows the highest tier present:
 A manual **REJECTED** decision removes that item from the ranking. `score_all` rewrites
 `gfx_resource_mapping`, so the bot and the studio read the same table.
 
-The data pipeline's `scripts/build_gfx_mapping.py` resolves with `gfx_resolution`'s own
+The data pipeline's `backend/scripts/build_gfx_mapping.py` resolves with `gfx_resolution`'s own
 status rules (which also produce `EXCEPTION`); the studio re-scores with the tier scorer.
 Both write `gfx_resource_mapping` and both re-apply the manual decisions.
 
@@ -75,7 +75,7 @@ On every decision the observations are rebuilt and every gfx is re-scored
 (`build_observations → confidence.score_all`), so the dashboard, the review grid and the
 ranking reflect the manual evidence immediately. Manual decisions are re-applied from
 `gfx_manual_associations` on every rebuild — automatic inference (`auto`) and admin
-decisions stay distinguishable, and re-running `scripts/build_gfx_mapping.py` preserves
+decisions stay distinguishable, and re-running `backend/scripts/build_gfx_mapping.py` preserves
 them.
 
 ## Limits

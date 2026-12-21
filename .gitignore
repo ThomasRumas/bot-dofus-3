@@ -17,13 +17,13 @@ wheels/
 
 .codegraph
 
-# Generated map data (produced by tools/map-extractor from the local client).
+# Generated map data (produced by backend/tools/map-extractor from the local client).
 # Anchored to the repo root so docs/data/ (the documentation) is still tracked.
 /data/
 
-# .NET build artifacts (tools/map-extractor)
-tools/map-extractor/bin/
-tools/map-extractor/obj/
+# .NET build artifacts (backend/tools/map-extractor)
+backend/tools/map-extractor/bin/
+backend/tools/map-extractor/obj/
 
 .playwright-cli
 

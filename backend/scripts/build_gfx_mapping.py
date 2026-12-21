@@ -1,7 +1,7 @@
 """Resolve the global gfxId -> resource mapping into the SQLite database.
 
-Usage:
-    uv run python scripts/build_gfx_mapping.py [db] [dofus_maps_json]
+Usage (from the repo root):
+    uv run --project backend python backend/scripts/build_gfx_mapping.py [db] [dofus_maps_json]
 
 Defaults: data/map_resources.sqlite, data/dofus_maps_harvest.json
 

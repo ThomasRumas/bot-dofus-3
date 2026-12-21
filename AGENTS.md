@@ -4,5 +4,6 @@ The objective of this project is to be able to automatize recolting harvest reso
 
 ## Guardtrails
 
-- always verify that unit test are working `uv run pytest`
-- awlays verify that linter are OK `uv run ruff` and `uv run ty`
+- the Python project root is `backend/` — run all uv commands from there
+- always verify that unit test are working `cd backend && uv run pytest`
+- awlays verify that linter are OK `cd backend && uv run ruff check .` and `cd backend && uv run ty check .`
