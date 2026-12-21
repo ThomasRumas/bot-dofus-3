@@ -1,18 +1,22 @@
-"""FastAPI application factory: the studio's HTTP API + static frontend.
+"""FastAPI application factory: the studio's HTTP API + built frontend.
 
 Accepts the wired ports (built in ``bootstrap.py``), stores them on ``app.state``
 for the dependency aliases, mounts the routers, registers the domain-error
-handlers (each translating once to its declared payload) and serves the static
-frontend. No route logic lives here.
+handlers (each translating once to its declared payload) and serves the built
+Vue frontend (``frontend/dist``). No route logic lives here.
 """
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException
+from starlette.responses import Response
+from starlette.types import Scope
 
 from bot_dofus_3.application.ports import DofusMaps, StudioStore
 from bot_dofus_3.application.runs import HarvestRunControl
@@ -24,7 +28,27 @@ from bot_dofus_3.domain.errors import (
 )
 from bot_dofus_3.presentation.http.routes import bot, dashboard, review, viewer
 
-STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+logger = logging.getLogger(__name__)
+
+
+class SpaStaticFiles(StaticFiles):
+    """Static files with SPA fallback: unknown non-API paths serve ``index.html``.
+
+    The Vue app uses web-history routing, so a direct request or reload on
+    ``/viewer`` or ``/review`` must answer with the app shell. Paths under the
+    ``/api`` prefix keep their JSON 404: the HTTPException propagates to
+    FastAPI's default handler instead of being rewritten to HTML.
+    """
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        try:
+            return await super().get_response(path, scope)
+        except HTTPException as exc:
+            # Starlette normalizes the path ("/api/" -> "api"), so the bare
+            # prefix needs its own check or it would leak the SPA shell.
+            if exc.status_code == 404 and path != "api" and not path.startswith("api/"):
+                return await super().get_response("index.html", scope)
+            raise
 
 
 def create_app(
@@ -32,8 +56,10 @@ def create_app(
     dofus_maps: DofusMaps,
     icons_dir: Path,
     runs: HarvestRunControl,
+    studio_dist: Path,
 ) -> FastAPI:
-    """Build the studio app from injected ports; ``icons_dir`` holds the map marker icons."""
+    """Build the studio app from injected ports; ``icons_dir`` holds the map marker
+    icons and ``studio_dist`` the built Vue frontend."""
     app = FastAPI(title="Dofus GFX Mapping Studio")
     app.state.studio_store = studio_store
     app.state.dofus_maps = dofus_maps
@@ -63,5 +89,12 @@ def create_app(
     # ---- static content ---------------------------------------------------------
     if icons_dir.exists():
         app.mount("/maps", StaticFiles(directory=icons_dir), name="maps")
-    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="frontend")
+    if studio_dist.is_dir():
+        app.mount("/", SpaStaticFiles(directory=studio_dist, html=True), name="frontend")
+    else:
+        logger.warning(
+            "http.frontend_dist_missing studio_dist=%s — serving the API only; "
+            "run `npm run build` in frontend/ to serve the studio UI",
+            studio_dist,
+        )
     return app

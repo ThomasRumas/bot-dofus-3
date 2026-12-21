@@ -122,7 +122,10 @@ def _make_client(
 
     controller = HarvestRunController(db_path=str(db_path), runner_factory=runner_factory)
     # The studio ports the bot routes never touch; the bot surface is what we test.
-    app = create_app(MagicMock(), MagicMock(), Path("missing-icons"), runs=controller)
+    app = create_app(
+        MagicMock(), MagicMock(), Path("missing-icons"), runs=controller,
+        studio_dist=Path("missing-dist"),
+    )
     return TestClient(app)
 
 

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from pytest import LogCaptureFixture
 
 from bot_dofus_3.bootstrap import StudioConfig, build_studio_app
 from bot_dofus_3.infrastructure import confidence
@@ -60,7 +62,9 @@ def make_db(path: Path) -> Path:
     return dofus
 
 
-def make_config(tmp_path: Path, db: Path, dofus: Path) -> StudioConfig:
+def make_config(
+    tmp_path: Path, db: Path, dofus: Path, studio_dist: Path | None = None
+) -> StudioConfig:
     res = tmp_path / "resources.json"
     res.write_text(json.dumps([
         {"id": 500, "name": "Fer", "level": 1, "job": "Mineur", "icon": 900},
@@ -76,6 +80,7 @@ def make_config(tmp_path: Path, db: Path, dofus: Path) -> StudioConfig:
     return StudioConfig(
         db_path=db, dofus_maps=dofus, dofus_resources=res,
         dofus_worldmaps=worldmaps, dofus_tiles=tiles,
+        studio_dist=studio_dist if studio_dist is not None else tmp_path / "missing-dist",
     )
 
 
@@ -179,7 +184,7 @@ def test_viewer_worlds_and_harvest(tmp_path: Path) -> None:
     assert client.get("/api/viewer/map-at?world=1&x=99&y=99").status_code == 404
 
 
-# ----------------------------------------------------------------- error paths + static
+# ----------------------------------------------------------------- error paths + frontend serving
 
 
 def test_viewer_worlds_keeps_float_cell_geometry(tmp_path: Path) -> None:
@@ -212,11 +217,108 @@ def test_associate_without_interactive_gfx_is_400(tmp_path: Path) -> None:
     assert r.json() == {"detail": "no interactive gfx on cell 9 of map 10"}
 
 
-def test_static_frontend_is_served(tmp_path: Path) -> None:
+DIST_SHELL = "<html><head><title>studio</title></head><body>built vue shell</body></html>"
+
+
+def _make_dist(tmp_path: Path) -> Path:
+    """A fake built frontend: dist/index.html plus one hashed asset."""
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text(DIST_SHELL)
+    (dist / "assets" / "app.js").write_text("console.log('built')")
+    return dist
+
+
+def test_built_frontend_is_served_from_dist(tmp_path: Path) -> None:
     db = tmp_path / "db.sqlite"
     dofus = make_db(db)
-    cfg = make_config(tmp_path, db, dofus)
+    cfg = make_config(tmp_path, db, dofus, studio_dist=_make_dist(tmp_path))
     client = TestClient(build_studio_app(cfg))
     r = client.get("/")
     assert r.status_code == 200
     assert "text/html" in r.headers["content-type"]
+    assert "built vue shell" in r.text
+    asset = client.get("/assets/app.js")
+    assert asset.status_code == 200
+    assert "built" in asset.text
+
+
+def test_spa_fallback_serves_index_for_deep_routes(tmp_path: Path) -> None:
+    # The Vue app uses web-history routing: direct access or reload on /viewer or
+    # /review (or any unknown non-API path) must serve the app shell, not a 404.
+    # Routing is case-sensitive like the API routes, so /VIEWER is just another
+    # unknown path; /apix confirms only the api/ prefix is excluded, not anything
+    # that merely starts with "api".
+    db = tmp_path / "db.sqlite"
+    dofus = make_db(db)
+    cfg = make_config(tmp_path, db, dofus, studio_dist=_make_dist(tmp_path))
+    client = TestClient(build_studio_app(cfg))
+    for path in ("/viewer", "/review", "/some/unknown/path", "/apix", "/VIEWER"):
+        r = client.get(path)
+        assert r.status_code == 200, path
+        assert "text/html" in r.headers["content-type"], path
+        assert "built vue shell" in r.text, path
+    head = client.head("/viewer")  # HEAD rides the same fallback, empty body
+    assert head.status_code == 200
+    assert head.text == ""
+
+
+def test_unknown_api_path_is_json_404(tmp_path: Path) -> None:
+    db = tmp_path / "db.sqlite"
+    dofus = make_db(db)
+    cfg = make_config(tmp_path, db, dofus, studio_dist=_make_dist(tmp_path))
+    client = TestClient(build_studio_app(cfg))
+    # The bare prefix normalizes ("/api/" -> "api") and must stay out of the
+    # SPA fallback too, so no API-namespace path ever answers with HTML.
+    for path in ("/api/nope", "/api/", "/api"):
+        r = client.get(path)
+        assert r.status_code == 404, path
+        assert r.headers["content-type"].startswith("application/json"), path
+        assert r.json() == {"detail": "Not Found"}, path
+
+
+def test_maps_icons_are_served(tmp_path: Path) -> None:
+    db = tmp_path / "db.sqlite"
+    dofus = make_db(db)
+    cfg = make_config(tmp_path, db, dofus)
+    icons = tmp_path / "maps" / "icons" / "items"
+    icons.mkdir(parents=True)
+    (icons / "15026.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    client = TestClient(build_studio_app(cfg))
+    r = client.get("/maps/icons/items/15026.png")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "image/png"
+
+
+def test_missing_dist_serves_api_only(tmp_path: Path, caplog: LogCaptureFixture) -> None:
+    db = tmp_path / "db.sqlite"
+    dofus = make_db(db)
+    cfg = make_config(tmp_path, db, dofus)  # studio_dist defaults to a missing path
+    with caplog.at_level(logging.WARNING):
+        app = build_studio_app(cfg)
+    client = TestClient(app)
+    assert client.get("/api/dashboard").status_code == 200
+    assert client.get("/").status_code == 404
+    assert "npm run build" in caplog.text
+
+
+def test_empty_dist_deep_route_is_json_404(tmp_path: Path) -> None:
+    # dist exists but has no index.html: the fallback's retry fails and the
+    # 404 propagates as JSON instead of looping or crashing.
+    db = tmp_path / "db.sqlite"
+    dofus = make_db(db)
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    cfg = make_config(tmp_path, db, dofus, studio_dist=dist)
+    client = TestClient(build_studio_app(cfg))
+    r = client.get("/viewer")
+    assert r.status_code == 404
+    assert r.headers["content-type"].startswith("application/json")
+
+
+def test_non_get_to_deep_route_is_405(tmp_path: Path) -> None:
+    db = tmp_path / "db.sqlite"
+    dofus = make_db(db)
+    cfg = make_config(tmp_path, db, dofus, studio_dist=_make_dist(tmp_path))
+    client = TestClient(build_studio_app(cfg))
+    assert client.post("/viewer").status_code == 405

@@ -43,7 +43,7 @@ DATA = Path("data")
 
 @dataclass(frozen=True)
 class StudioConfig:
-    """Studio settings: where the data lives. All paths overridable from the CLI."""
+    """Studio settings: where the data and the built frontend live. All paths overridable from the CLI."""
 
     db_path: Path = DATA / "map_resources.sqlite"
     cache_dir: Path = DATA / "assets" / "cache"
@@ -51,6 +51,7 @@ class StudioConfig:
     dofus_resources: Path = DATA / "dofus_maps_resources.json"
     dofus_worldmaps: Path = DATA / "dofus_maps_worldmaps.json"
     dofus_tiles: Path = DATA / "dofus_maps_tiles.json"
+    studio_dist: Path = Path("frontend/dist")
 
     @property
     def maps_path(self) -> Path | None:
@@ -73,7 +74,7 @@ def build_studio_app(cfg: StudioConfig) -> FastAPI:
         dofus_tiles=cfg.dofus_tiles,
     )
     runs = HarvestRunController(db_path=str(cfg.db_path), runner_factory=build_harvest_runner)
-    return create_app(store, maps, cfg.db_path.parent / "maps", runs)
+    return create_app(store, maps, cfg.db_path.parent / "maps", runs, cfg.studio_dist)
 
 
 def serve_studio() -> None:
@@ -84,12 +85,14 @@ def serve_studio() -> None:
     parser.add_argument("--dofus-resources", default="data/dofus_maps_resources.json")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--studio-dist", default="frontend/dist")
     args = parser.parse_args()
 
     cfg = StudioConfig(
         db_path=Path(args.db),
         dofus_maps=Path(args.dofus_maps),
         dofus_resources=Path(args.dofus_resources),
+        studio_dist=Path(args.studio_dist),
     )
     uvicorn.run(build_studio_app(cfg), host=args.host, port=args.port)
 

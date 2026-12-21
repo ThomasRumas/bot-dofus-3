@@ -39,7 +39,7 @@ root is `backend/`): `domain/` (pure rules), `application/` (use cases + ports),
 | `infrastructure/client`, `infrastructure/capture`, `infrastructure/ocr`, `infrastructure/combat` | All real input via `pyautogui` (clicks, movement hotkeys); window capture; tooltip isolation + OCR; fight detection. |
 | `infrastructure/window`, `infrastructure/focus`, `infrastructure/logger` | Locates the Dofus window; brings it to the foreground (macOS via AppleScript); timestamped log lines to stdout or a file. |
 | `infrastructure/map_resources`, `infrastructure/gfx_resolution`, `infrastructure/studio_store`, `infrastructure/dofus_maps` | The harvested map resource database (gfx/cell -> resource); global gfx -> resource resolution (observations, candidates, statused mappings, conflicts); the studio's SQLite surface; the dofus-maps JSON cache. |
-| `presentation/http` | The studio's FastAPI app: thin routers, boundary schemas, static frontend. |
+| `presentation/http` | The studio's FastAPI app: thin routers, boundary schemas; serves the built Vue frontend (`frontend/dist`) with SPA fallback. |
 
 `studio/` is the only entry point (`python -m bot_dofus_3.studio`); it delegates the
 wiring to `bootstrap.py`. The bot itself is driven only through the API it serves.
@@ -151,8 +151,21 @@ three screens:
 Administrator decisions are stored as manual evidence (`gfx_manual_associations`) and
 re-applied by the tier scorer on every rebuild.
 
+The UI is a Vue SPA (`frontend/`); in prod the studio process serves the built app
+(`frontend/dist`) next to the API and the map icons. Build it once, then start the studio
+from the repo root:
+
 ```bash
+cd frontend && npm install && npm run build   # once; outputs frontend/dist
+cd ..
 uv run --project backend python -m bot_dofus_3.studio   # http://127.0.0.1:8000
+```
+
+For frontend development, run the Vite dev server instead — it proxies `/api` and `/maps`
+to the studio on :8000 (start the backend in a second terminal):
+
+```bash
+cd frontend && npm run dev   # http://127.0.0.1:5173
 ```
 
 See `docs/studio.md` for the data model, confidence tiers and limits.

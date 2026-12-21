@@ -8,15 +8,26 @@ every rebuild. The studio is three screens: dashboard, review and map viewer.
 
 ## Run it
 
+The UI is a Vue SPA (`frontend/`); in prod the studio process serves the built app
+(`frontend/dist`) next to the API. Build it once, then start the studio from the repo root:
+
 ```bash
+cd frontend && npm install && npm run build   # once; outputs frontend/dist
+cd ..
 uv run --project backend python -m bot_dofus_3.studio   # http://127.0.0.1:8000
 ```
 
-Options: `--db`, `--dofus-maps`, `--dofus-resources`, `--host`, `--port`. On startup the
-studio migrates the database in place (idempotent): adds the `source` column to
-`gfx_resource_mapping` and creates the manual tables. The dofus-maps cache (4 JSONs) and
-the marker icons (`data/maps/icons/`) are produced by the data job
+Options: `--db`, `--dofus-maps`, `--dofus-resources`, `--host`, `--port`,
+`--studio-dist` (where the built frontend lives; default `frontend/dist`). Deep routes
+(`/viewer`, `/review`) are answered with the app shell so reloads work; unknown `/api/*`
+paths stay JSON 404s. If the dist is missing, the studio logs a warning and serves the API
+only. On startup the studio migrates the database in place (idempotent): adds the `source`
+column to `gfx_resource_mapping` and creates the manual tables. The dofus-maps cache (4
+JSONs) and the marker icons (`data/maps/icons/`) are produced by the data job
 (`backend/scripts/fetch_dofus_maps.py`); the viewer streams terrain tiles on demand.
+
+For frontend development, `npm run dev` (in `frontend/`) serves the app on :5173 with Vite
+proxying `/api` and `/maps` to the studio on :8000 — start the backend in a second terminal.
 
 ## Screens
 
