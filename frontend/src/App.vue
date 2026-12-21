@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { LayoutDashboard, Map, ScanSearch } from '@lucide/vue'
+import { Bot, LayoutDashboard, Map, ScanSearch } from '@lucide/vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { Button } from './components/ui/button'
 import { Toaster } from './components/ui/sonner'
@@ -21,6 +21,12 @@ const viewerMode = computed(() => route.name === 'viewer')
       <nav aria-label="Studio views" class="flex items-center gap-1">
         <Button as-child variant="ghost" size="sm">
           <RouterLink to="/" :class="navLinkClass">
+            <Bot />
+            Bot
+          </RouterLink>
+        </Button>
+        <Button as-child variant="ghost" size="sm">
+          <RouterLink to="/dashboard" :class="navLinkClass">
             <LayoutDashboard />
             Dashboard
           </RouterLink>

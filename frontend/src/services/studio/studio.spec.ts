@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   associateCell,
+  getBotRun,
   getDashboard,
   getHarvest,
   getMapAt,
@@ -10,6 +11,8 @@ import {
   getResourceMaps,
   getViewerResources,
   getWorlds,
+  startBotRun,
+  stopBotRun,
 } from './studio'
 
 type StubResponse = {
@@ -98,6 +101,33 @@ describe('studio service', () => {
       headers: { 'Content-Type': 'application/json' },
       method: 'POST',
       body: JSON.stringify({ item_id: 5 }),
+    })
+  })
+
+  it('requests the current bot run', async () => {
+    const fetchMock = stubFetch(ok({ state: 'idle' }))
+    await getBotRun()
+    expect(fetchMock).toHaveBeenCalledWith('/api/bot/runs/current', {
+      headers: { 'Content-Type': 'application/json' },
+    })
+  })
+
+  it('posts the bot run start with the map coordinates and the item ids', async () => {
+    const fetchMock = stubFetch(ok({ state: 'running' }))
+    await startBotRun(3, 7, [5, 6])
+    expect(fetchMock).toHaveBeenCalledWith('/api/bot/runs', {
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+      body: JSON.stringify({ map_x: 3, map_y: 7, item_ids: [5, 6] }),
+    })
+  })
+
+  it('posts the bot run stop without a body', async () => {
+    const fetchMock = stubFetch(ok({ state: 'stopping' }))
+    await stopBotRun()
+    expect(fetchMock).toHaveBeenCalledWith('/api/bot/runs/stop', {
+      headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
     })
   })
 

@@ -44,6 +44,15 @@ vi.mock('@/services/studio/studio', () => ({
     new: null,
     superseded: [],
   })),
+  getBotRun: vi.fn<() => Promise<Record<string, unknown>>>(async () => ({
+    state: 'idle',
+    map_x: null,
+    map_y: null,
+    result: null,
+    error: null,
+  })),
+  startBotRun: vi.fn<() => Promise<Record<string, unknown>>>(async () => ({})),
+  stopBotRun: vi.fn<() => Promise<Record<string, unknown>>>(async () => ({})),
 }))
 
 enableAutoUnmount(afterEach)
@@ -58,13 +67,18 @@ describe('App shell', () => {
     await router.isReady()
   })
 
-  it('renders the studio header with navigation for the three views', () => {
+  it('renders the studio header with navigation for the four views, bot first', () => {
     const wrapper = mountShell()
     expect(wrapper.text()).toContain('Dofus GFX Mapping Studio')
     const nav = wrapper.get('nav[aria-label="Studio views"]')
+    expect(nav.text()).toContain('Bot')
     expect(nav.text()).toContain('Dashboard')
     expect(nav.text()).toContain('Map viewer')
     expect(nav.text()).toContain('Review')
+    const links = nav.findAll('a')
+    expect(links[0]?.text()).toContain('Bot')
+    expect(links[0]?.attributes('href')).toBe('/')
+    expect(links[1]?.attributes('href')).toBe('/dashboard')
   })
 
   it('hosts the app-level toaster', () => {
@@ -72,11 +86,20 @@ describe('App shell', () => {
     expect(wrapper.find('[data-mock-toaster]').exists()).toBe(true)
   })
 
-  it('shows the dashboard at the root route', async () => {
+  it('shows the bot-launch page at the root route', async () => {
     const wrapper = mountShell()
-    expect(wrapper.get('[data-view="dashboard"]').text()).toContain('Resources & confidence')
+    await vi.waitFor(() => expect(wrapper.find('[data-view="bot"]').exists()).toBe(true))
+    expect(wrapper.get('[data-view="bot"]').text()).toContain('Launch harvest')
+    expect(wrapper.find('[data-view="dashboard"]').exists()).toBe(false)
     expect(wrapper.find('[data-view="viewer"]').exists()).toBe(false)
     expect(wrapper.find('[data-view="review"]').exists()).toBe(false)
+  })
+
+  it('shows the dashboard at /dashboard', async () => {
+    await router.push('/dashboard')
+    const wrapper = mountShell()
+    expect(wrapper.get('[data-view="dashboard"]').text()).toContain('Resources & confidence')
+    expect(wrapper.find('[data-view="bot"]').exists()).toBe(false)
   })
 
   it('navigates to the map viewer in the full-bleed layout', async () => {
@@ -105,11 +128,12 @@ describe('App shell', () => {
     )
   })
 
-  it('redirects unknown routes to the dashboard', async () => {
+  it('redirects unknown routes to the bot-launch page', async () => {
     await router.push('/nope')
     await router.isReady()
-    expect(router.currentRoute.value.name).toBe('dashboard')
+    expect(router.currentRoute.value.name).toBe('bot')
     const wrapper = mountShell()
-    expect(wrapper.find('[data-view="dashboard"]').exists()).toBe(true)
+    await vi.waitFor(() => expect(wrapper.find('[data-view="bot"]').exists()).toBe(true))
+    expect(wrapper.find('[data-view="dashboard"]').exists()).toBe(false)
   })
 })

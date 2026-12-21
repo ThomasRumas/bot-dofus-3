@@ -66,6 +66,22 @@ export type ReviewResource = {
   total: number | null
 }
 
+export type HarvestRunState = 'idle' | 'running' | 'stopping' | 'stopped' | 'completed' | 'error'
+
+export type HarvestRunResult = {
+  available: number
+  harvested: number
+  rounds: number
+}
+
+export type HarvestRunInfo = {
+  state: HarvestRunState
+  map_x: number | null
+  map_y: number | null
+  result: HarvestRunResult | null
+  error: string | null
+}
+
 export type Region = {
   area_id: number
   name: string
@@ -143,6 +159,25 @@ export function getResourceMaps(itemId: number, region?: number): Promise<Resour
 
 export function getMapCells(mapId: number): Promise<MapCells> {
   return apiGet<MapCells>(`/api/review/maps/${mapId}/cells`)
+}
+
+export function getBotRun(): Promise<HarvestRunInfo> {
+  return apiGet<HarvestRunInfo>('/api/bot/runs/current')
+}
+
+export function startBotRun(
+  mapX: number,
+  mapY: number,
+  itemIds: number[],
+): Promise<HarvestRunInfo> {
+  return apiGet<HarvestRunInfo>('/api/bot/runs', {
+    method: 'POST',
+    body: JSON.stringify({ map_x: mapX, map_y: mapY, item_ids: itemIds }),
+  })
+}
+
+export function stopBotRun(): Promise<HarvestRunInfo> {
+  return apiGet<HarvestRunInfo>('/api/bot/runs/stop', { method: 'POST' })
 }
 
 export function associateCell(
