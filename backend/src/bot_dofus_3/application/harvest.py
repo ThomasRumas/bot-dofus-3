@@ -1,17 +1,19 @@
-"""One-map harvest loop: grid-sweep every resource the database lists.
+"""One-map harvest loop: a discovery pass over the map's interactive cells.
 
 The grid mapper turns cell ids into window pixels, so harvest targets come from
-the database, not from screen scanning: no Y press, no halo detection. For each
-resource on the map, every cell that can hold it is hovered, the tooltip is OCR'd,
-and the cell is clicked when the resource name matches the map's harvest list or
-the "Faucher" button is present, and the node is not depleted ("Epuisé").
-Clicking makes the player walk over and harvest automatically — no adjacency or
-navigation needed. A configurable timeout separates harvests and a combat pause
-interrupts the sweep.
+the database, not from screen scanning: no Y press, no halo detection. Every
+interactive cell the database lists is hovered and its tooltip OCR'd once per
+session; a cell is clicked when the reading classifies as available (a resource
+name or the "Faucher" button, node not depleted "Epuisé") and the cell's
+discovered resource matches the selection. Clicking makes the player walk over
+and harvest automatically — no adjacency or navigation needed. A configurable
+timeout separates harvests and a combat pause interrupts the pass.
 
-The database is read (the map's harvest names) and **written**: when a grid mapper is
-supplied, each available cell whose resource is still unknown is OCR'd, resolved
-to an item and recorded into ``cell_overrides``, fixing the map as the bot works.
+The database is read (the map's harvest names) and **written**: when a grid mapper
+is supplied, every scanned cell's reading is recorded into ``cell_overrides`` as
+a runtime override — weak mappings are corrected, resources the database never
+mapped are learned — fixing the map as the bot works. ``sweep_resource`` stays
+the targeted per-resource sweep API.
 """
 
 from __future__ import annotations
@@ -44,13 +46,19 @@ class HarvestConfig:
     language: str = "fra"
     #: Pause after hovering, before re-capturing, so the tooltip can appear.
     hover_wait: float = 0.4
-    #: Safety stop after this many scan rounds (None = until nothing harvestable).
+    #: Safety stop after this many cells are scanned (None = scan them all).
     max_rounds: int | None = None
     #: When set, every hovered tooltip crop is saved here (PNG) for debugging.
     debug_dir: str | None = None
-    #: When set, only these resources are swept (intersection with the map's,
-    #: sorted map order preserved); None sweeps every resource the DB lists.
+    #: When set, only cells whose discovered resource is in this selection are
+    #: harvested (cells are still scanned and recorded); None harvests every
+    #: discovered resource the map holds.
     item_ids: list[int] | None = None
+    #: Narrows the map lookup to one world when several worlds share (map_x,
+    #: map_y) — path runs carry their step's world here. None (single-map runs,
+    #: which carry no world on the wire) queries every world at the coordinate:
+    #: a documented limitation at shared coordinates.
+    world_map: int | None = None
 
 
 #: Default RNG shared by runners that do not pass one.
@@ -78,8 +86,8 @@ class HarvestRunner:
         combat_wait: Callable[[], None] | None = None,
         # Debug-only: crops the hovered tooltip box in _save_debug; None saves the full frame.
         tooltip_box: Callable[..., tuple[int, int, int, int] | None] | None = None,
-        # Cooperative stop (the API run controller injects it): checked between cells and
-        # between resource rounds; None never stops (the default).
+        # Cooperative stop (the API run controller injects it): checked between cells;
+        # None never stops (the default).
         should_stop: Callable[[], bool] | None = None,
     ) -> None:
         self._client = client
@@ -95,12 +103,14 @@ class HarvestRunner:
         self._combat_wait = combat_wait
         self._tooltip_box = tooltip_box
         self._should_stop = should_stop
-        #: cell_id -> "collected" | "skipped" for the current sweep (inspectable).
+        #: cell_id -> "collected" | "skipped" for this runner's session (inspectable).
         self._memory: dict[int, str] = {}
         # cell_id -> [(map_id, gfx_id), ...]; a cell can hold several interactives.
         self._cells: dict[int, list[tuple[int, int | None]]] = {}
         if grid is not None:
-            for cell in db.get_map_resources(config.map_x, config.map_y):
+            for cell in db.get_map_resources(
+                config.map_x, config.map_y, world_map=config.world_map
+            ):
                 self._cells.setdefault(cell.cell_id, []).append((cell.map_id, cell.gfx_id))
 
     def _log(self, message: str) -> None:
@@ -114,7 +124,9 @@ class HarvestRunner:
     def _load_names(self) -> set[str]:
         """Normalised harvest resource names present on the configured map."""
         names: set[str] = set()
-        for summary in self._db.get_resource_summary(self._config.map_x, self._config.map_y):
+        for summary in self._db.get_resource_summary(
+            self._config.map_x, self._config.map_y, world_map=self._config.world_map
+        ):
             for name in (summary.name_fr, summary.name_en):
                 if name:
                     names.add(normalize_name(name))
@@ -175,6 +187,21 @@ class HarvestRunner:
                 self._db.record_cell_resource(map_id, cell_id, gfx_id, item_id)
                 self._log(f"recorded cell {cell_id} gfx={gfx_id} -> item {item_id}")
 
+    def _resolved_items(self, cell_id: int) -> list[int]:
+        """The resources the cell resolves to across its interactive entries.
+
+        The discovery just recorded its readings, so runtime overrides and
+        PROBABLE/CONFIRMED mappings both surface here. Matching the selection
+        against ANY entry is the policy (:meth:`_target_cells` uses the same
+        any-entry rule).
+        """
+        items: list[int] = []
+        for map_id, gfx_id in self._cells.get(cell_id, []):
+            item = self._db.resolved_resource(map_id, cell_id, gfx_id)
+            if item is not None:
+                items.append(item)
+        return items
+
     def _resource_of(self, map_id: int, cell_id: int, gfx_id: int | None) -> int | None:
         """The resource of one cell: runtime-confirmed, else a PROBABLE/CONFIRMED mapping."""
         return self._db.resolved_resource(map_id, cell_id, gfx_id)
@@ -209,7 +236,9 @@ class HarvestRunner:
         Session memory decides where the bot goes: a cell visited this session is
         never revisited ("I'm on this cell, harvest is not available / available,
         I will not go on it again"). When the pass is done the resource's area is
-        cleaned up; the caller (``run``) moves on to the next resource of the map.
+        cleaned up. This targeted sweep is no longer ``run``'s engine: ``run``
+        discovers and harvests every interactive cell in one pass (see
+        :meth:`run`); this method stays the per-resource sweep API.
         """
         if self._grid is None:
             raise ValueError("sweep_resource requires a grid mapper")
@@ -298,48 +327,72 @@ class HarvestRunner:
         self._log(f"saved debug {region_path}")
 
     def run(self) -> dict[str, int]:
-        """Grid-sweep every resource the database lists on this map, one at a time.
+        """Discover-and-harvest pass over the map's interactive cells.
 
-        With ``config.item_ids`` set, only the selected resources present on the
-        map are swept (see ``_map_resource_ids``). The grid mapper turns each
-        cell id into a window pixel, so targets come from the database, not from
-        screen scanning: no Y press, no halo
-        detection. ``sweep_resource`` hovers, OCRs and clicks each cell (pausing
-        on combat only when a detector is wired), and a cell visited in one sweep
-        is never revisited.
+        Every interactive cell the database lists (not the full grid) is hovered
+        and OCR'd once per session: the reading is recorded to the database as
+        a runtime override (:meth:`_record_discovery`), which self-corrects weak
+        mappings and learns resources the database never mapped. Cells whose
+        discovered resource matches ``config.item_ids`` (every discovered
+        resource when the selection is null) are harvested in the same pass,
+        gated on the "available" classification. ``sweep_resource`` remains the
+        targeted per-resource sweep; this pass no longer routes through it.
 
         Returns ``{"available": <n>, "harvested": <n>, "rounds": <n>}`` where
-        ``rounds`` counts the resources swept.
+        ``rounds`` counts the interactive cells scanned (``max_rounds`` caps
+        them) and ``available`` keeps its invariant: cells available AND
+        harvested, i.e. ``available == harvested``.
         """
         names = self._load_names()
         self._log(f"Harvest map ({self._config.map_x},{self._config.map_y}): {len(names)} resource names")
+        grid = self._grid
+        if grid is None:
+            # __init__ only loads cells when a grid mapper is wired: nothing to scan.
+            return {"available": 0, "harvested": 0, "rounds": 0}
         available = harvested = rounds = 0
-        for item_id in self._map_resource_ids():
+        for cell_id in sorted(self._cells):
             if self._stop_requested():
                 self._log("Stop requested; ending harvest run")
                 break
             if self._config.max_rounds is not None and rounds >= self._config.max_rounds:
                 self._log(f"Max rounds reached ({rounds}); stopping")
                 break
+            if cell_id in self._memory:
+                self._log(
+                    f"cell {cell_id}: already visited this session ({self._memory[cell_id]}) "
+                    "-> will not go on it again"
+                )
+                continue
+            # Pause on a fight before hovering; re-check the same cell after resume.
+            while True:
+                frame = self._capture()
+                self._save_frame(frame, f"cell_{cell_id}")
+                if not self._pause_on_combat(frame):
+                    break
             rounds += 1
-            self._log(f"Sweeping resource: item {item_id}")
-            result = self.sweep_resource(item_id)
-            available += result["available"]
-            harvested += result["harvested"]
+            x, y = grid.cell_to_pixel(cell_id)
+            x, y = int(x), int(y)
+            normalized, _image = self._hover(x, y)
+            # classify_tooltip is the harvest signal: available only on a resource
+            # name or "Faucher" match; depleted, garbled (no tooltip rendered) or
+            # empty -> never click.
+            verdict = classify_tooltip(normalized, names)
+            # Record the discovery whatever the verdict: a depleted or unclassified
+            # tooltip still tells the database what the cell holds.
+            self._record_discovery(x, y, normalized)
+            items = self._resolved_items(cell_id)
+            selected = self._config.item_ids is None or any(
+                item in self._config.item_ids for item in items
+            )
+            if verdict == "available" and items and selected:
+                self._log(f"cell {cell_id}: harvest available -> clicking, will not go on it again")
+                self._client.click(x, y)
+                available += 1
+                harvested += 1
+                self._memory[cell_id] = "collected"
+                self._sleep(self._rng.randint(*self._config.timeout))
+            else:
+                self._memory[cell_id] = "skipped"
+                self._log(f"cell {cell_id}: not harvested (verdict={verdict}) -> will not go on it again")
         self._log("Map cleaned up; move on to the next map")
         return {"available": available, "harvested": harvested, "rounds": rounds}
-
-    def _map_resource_ids(self) -> list[int]:
-        """Every resource the DB lists on this map, sorted (deterministic order).
-
-        With ``config.item_ids`` set, only the intersection with the selection
-        is swept: sorted map order is preserved and selected ids absent from
-        the map (unknown or negative included) are skipped.
-        """
-        item_ids = sorted(
-            {s.item_id for s in self._db.get_resource_summary(self._config.map_x, self._config.map_y)}
-        )
-        if self._config.item_ids is not None:
-            selected = set(self._config.item_ids)
-            item_ids = [item_id for item_id in item_ids if item_id in selected]
-        return item_ids

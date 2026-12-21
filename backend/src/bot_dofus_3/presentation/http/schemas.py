@@ -255,8 +255,8 @@ class PathRunStartRequest(BaseModel):
     ``path`` mirrors feature 015's route steps exactly — the same :class:`PathStep`
     model — and the launch asserts the character is already on the first step
     (Q6a). The path is ephemeral: generated for preview, sent with the launch,
-    not persisted. ``item_ids`` restricts every map's sweep (intersection with
-    the map's); omitted or null sweeps every resource the database lists. An
+    not persisted. ``item_ids`` gates every map's harvest (cells whose discovered
+    resource is selected); omitted or null harvests every discovered resource. An
     empty path or more than ``MAX_ROUTE_MAPS`` steps is a client mistake: the
     ``Annotated`` bounds reject both with a 422. ``extra="forbid"`` keeps this
     mode exclusive with :class:`HarvestRunStartRequest`.
@@ -270,13 +270,15 @@ class PathRunStartRequest(BaseModel):
     def to_domain(self) -> list[PathRunStep]:
         """The path as application steps — the explicit boundary mapping.
 
-        ``world_map`` and the per-step ``item_ids`` stay on the wire (the 015
-        mirror + preview); the runner harvests the global selection intersected
-        with each map's database resources, so they carry no runtime meaning.
+        ``world_map`` narrows each map's harvest database lookups to the step's
+        world (the 019 discovery pass: shared coordinates exist in several
+        worlds); the per-step ``item_ids`` stay on the wire only (the 015
+        mirror + preview) — the runner harvests the launch's global selection.
         """
         return [
             PathRunStep(
                 map_id=step.map_id,
+                world_map=step.world_map,
                 pos_x=step.pos_x,
                 pos_y=step.pos_y,
                 direction=Direction(step.direction) if step.direction is not None else None,

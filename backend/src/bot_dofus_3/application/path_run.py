@@ -40,14 +40,19 @@ class PathRunStep:
 
     ``direction`` is ``None`` on the last step only (the 015 route convention);
     the runner replays exactly this cardinal direction (blind replay). The
-    per-map resource selection is the launch's global ``item_ids`` intersected
-    with the map's database resources at harvest time (see :class:`PathRunner`).
+    per-map resource selection is the launch's global ``item_ids``: the harvest
+    runner's discovery pass harvests the cells whose discovered resource is
+    selected (see :class:`PathRunner`).
     """
 
     map_id: int
     pos_x: int
     pos_y: int
     direction: Direction | None
+    #: The world the step's map belongs to: it narrows the harvest database
+    #: lookups when several worlds share the step's coordinates (the 019
+    #: discovery pass). None falls back to the unfiltered lookup.
+    world_map: int | None = None
 
 
 @dataclass(frozen=True)
@@ -110,10 +115,11 @@ class PathRunner:
     def run(self) -> dict[str, int]:
         """One autonomous pass over the path; aggregate ``{available, harvested, rounds}``.
 
-        Harvests the selected resources present on each map (the harvest runner
-        intersects the selection with the map's database resources), then moves
-        toward the next map with one cardinal hotkey + a random delay. A stop
-        request ends the pass at its next checkpoint with the partial totals.
+        Runs the harvest runner's discovery pass on each map (scanning the map's
+        interactive cells, recording what they hold and harvesting the selected
+        resources), then moves toward the next map with one cardinal hotkey + a
+        random delay. A stop request ends the pass at its next checkpoint with
+        the partial totals.
         """
         config = self._config
         # The harvest factory takes a non-optional stop callable; None never stops.
@@ -133,6 +139,7 @@ class PathRunner:
                     map_y=step.pos_y,
                     db_path=config.db_path,
                     item_ids=config.item_ids,
+                    world_map=step.world_map,
                 ),
                 stop,
             ).run()

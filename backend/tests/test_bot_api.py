@@ -320,16 +320,18 @@ def test_start_returns_running_and_completes(tmp_path: Path) -> None:
 
 
 def test_start_with_item_ids_filters_the_sweep(tmp_path: Path) -> None:
-    # The optional resource filter: only the selected resource (400, cell 20)
-    # is swept; 289 is never visited. The request travels schema -> controller
-    # -> config -> runner through the production entry point.
+    # The optional resource filter gates the harvest, not the scan: every
+    # interactive cell is visited and its discovery recorded, but only the
+    # selected resource (400, cell 20) is harvested; 289 is discovered and
+    # skipped. The request travels schema -> controller -> config -> runner
+    # through the production entry point.
     client = _make_client(tmp_path)
     response = client.post("/api/bot/runs", json={"map_x": 6, "map_y": -29, "item_ids": [400]})
     assert response.status_code == 200
     assert response.json()["state"] == "running"
 
     done = _wait_for_state(client, ("completed",))
-    assert done["result"] == {"available": 1, "harvested": 1, "rounds": 1}
+    assert done["result"] == {"available": 1, "harvested": 1, "rounds": 2}
     assert done["error"] is None
     # The snapshot keeps its shape: the request filter is not echoed (the
     # progress fields are null in single-map mode).

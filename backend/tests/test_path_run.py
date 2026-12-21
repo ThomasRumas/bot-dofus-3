@@ -97,8 +97,12 @@ class FakeHarvestFactory:
         return _FakeHarvestRunner(config, result, self._on_map)
 
 
-def _step(map_id: int, pos: tuple[int, int], direction: Direction | None) -> PathRunStep:
-    return PathRunStep(map_id=map_id, pos_x=pos[0], pos_y=pos[1], direction=direction)
+def _step(
+    map_id: int, pos: tuple[int, int], direction: Direction | None, world_map: int | None = None
+) -> PathRunStep:
+    return PathRunStep(
+        map_id=map_id, pos_x=pos[0], pos_y=pos[1], direction=direction, world_map=world_map
+    )
 
 
 def _runner(
@@ -158,6 +162,28 @@ def test_per_map_harvest_reuses_intersection_and_aggregates() -> None:
     assert [(c.map_x, c.map_y) for c in factory.configs] == [(6, -29), (6, -28), (5, -28)]
     assert all(c.db_path == "fake" for c in factory.configs)
     assert all(c.item_ids == [289, 400] for c in factory.configs)
+
+
+def test_world_map_threads_to_each_maps_harvest_config() -> None:
+    # AC-5: the step's world_map reaches every per-map HarvestConfig — the
+    # harvest runner narrows its database lookups with it (shared coordinates
+    # exist in several worlds; without it the discovery pass would scan and
+    # record against the wrong world's cells).
+    factory = FakeHarvestFactory()
+    runner = _runner(
+        [
+            _step(10, (6, -29), Direction.SOUTH, world_map=1),
+            _step(11, (6, -28), None, world_map=2),
+        ],
+        FakeMoveClient(),
+        factory,
+    )
+    runner.run()
+
+    assert [(c.map_x, c.map_y, c.world_map) for c in factory.configs] == [
+        (6, -29, 1),
+        (6, -28, 2),
+    ]
 
 
 # ----------------------------------------------------------------------- AC-3
@@ -357,6 +383,7 @@ def test_valid_path_request_round_trips(steps: list[dict[str, Any]]) -> None:
     assert len(domain) == len(steps)
     for step, wire in zip(domain, steps, strict=True):
         assert step.map_id == wire["map_id"]
+        assert step.world_map == wire["world_map"]
         assert step.pos_x == wire["pos_x"]
         assert step.pos_y == wire["pos_y"]
         assert step.direction == wire["direction"]

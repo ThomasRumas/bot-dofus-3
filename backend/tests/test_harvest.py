@@ -78,8 +78,9 @@ def _empty_db(tmp_path):
 
 
 def test_run_sweeps_every_map_resource(tmp_path) -> None:
-    # run() iterates the DB's resource ids (sorted) and grid-sweeps each one:
-    # no Y press, no halo detection; clicks land on grid cell pixels.
+    # run() scans the map's interactive cells (sorted) and harvests the
+    # available ones: no Y press, no halo detection; clicks land on grid cell
+    # pixels.
     db = ResourceDatabase(_two_resource_db(tmp_path))
     grid = DofusGridMapper(ViewportConfig(1920, 1080))
     p10 = (int(grid.cell_to_pixel(10)[0]), int(grid.cell_to_pixel(10)[1]))
@@ -101,7 +102,7 @@ def test_run_sweeps_every_map_resource(tmp_path) -> None:
 
 
 def test_run_never_presses_y(tmp_path) -> None:
-    # The rebuilt run() is grid-based: every listed resource is swept and
+    # The rebuilt run() is grid-based: every interactive cell is scanned and
     # harvested without ever pressing Y.
     db = ResourceDatabase(_two_resource_db(tmp_path))
     grid = DofusGridMapper(ViewportConfig(1920, 1080))
@@ -124,7 +125,7 @@ def test_run_never_presses_y(tmp_path) -> None:
 
 
 def test_run_respects_max_rounds(tmp_path) -> None:
-    # max_rounds caps the number of resource sweeps.
+    # max_rounds caps the number of cells scanned.
     db = ResourceDatabase(_two_resource_db(tmp_path))
     grid = DofusGridMapper(ViewportConfig(1920, 1080))
     client = FakeClient()
@@ -140,12 +141,13 @@ def test_run_respects_max_rounds(tmp_path) -> None:
     )
     result = runner.run()
     assert result == {"available": 1, "harvested": 1, "rounds": 1}
-    assert runner._memory == {10: "collected"}  # only the first resource (289) swept
+    assert runner._memory == {10: "collected"}  # only the first cell (10) scanned
 
 
-def test_run_with_item_ids_sweeps_only_selected(tmp_path) -> None:
-    # config.item_ids restricts the sweep to the selection: only 400 (cell 20)
-    # is visited; 289 (cell 10) is never touched.
+def test_run_with_item_ids_harvests_only_selected(tmp_path) -> None:
+    # config.item_ids gates the harvest, not the scan: every interactive cell
+    # is visited and its discovery recorded, but only 400 (cell 20) is
+    # selected -> only it is clicked; cell 10 is discovered and skipped.
     db = ResourceDatabase(_two_resource_db(tmp_path))
     grid = DofusGridMapper(ViewportConfig(1920, 1080))
     p20 = (int(grid.cell_to_pixel(20)[0]), int(grid.cell_to_pixel(20)[1]))
@@ -161,9 +163,9 @@ def test_run_with_item_ids_sweeps_only_selected(tmp_path) -> None:
         combat_detect=lambda image: False,
     )
     result = runner.run()
-    assert result == {"available": 1, "harvested": 1, "rounds": 1}
+    assert result == {"available": 1, "harvested": 1, "rounds": 2}
     assert client.clicked == [p20]
-    assert runner._memory == {20: "collected"}  # cell 10 never visited
+    assert runner._memory == {10: "skipped", 20: "collected"}
 
 
 def test_run_item_ids_outside_map_are_skipped(tmp_path) -> None:
@@ -190,8 +192,9 @@ def test_run_item_ids_outside_map_are_skipped(tmp_path) -> None:
     assert client.clicked == [p10, p20]
 
 
-def test_run_item_ids_duplicates_sweep_once(tmp_path) -> None:
-    # Duplicate selections add nothing: each map resource is swept exactly once.
+def test_run_item_ids_duplicates_harvest_once(tmp_path) -> None:
+    # Duplicate selections add nothing: each interactive cell is scanned once
+    # and only the selected resource's cell is harvested once.
     db = ResourceDatabase(_two_resource_db(tmp_path))
     grid = DofusGridMapper(ViewportConfig(1920, 1080))
     client = FakeClient()
@@ -206,15 +209,19 @@ def test_run_item_ids_duplicates_sweep_once(tmp_path) -> None:
         combat_detect=lambda image: False,
     )
     result = runner.run()
-    assert result == {"available": 1, "harvested": 1, "rounds": 1}
-    assert runner._memory == {20: "collected"}
+    assert result == {"available": 1, "harvested": 1, "rounds": 2}
+    assert runner._memory == {10: "skipped", 20: "collected"}
 
 
-def test_run_item_ids_with_no_map_overlap_is_noop(tmp_path) -> None:
-    # A non-empty selection whose ids are all absent from the map: the run
-    # completes normally with a zero result (same shape as a resource-less map).
+def test_run_item_ids_with_no_map_overlap_harvests_nothing(tmp_path) -> None:
+    # A selection whose ids are all absent from the map: every interactive
+    # cell is still scanned and its discovery recorded (the discovery pass is
+    # never gated off — the DB may not know what the cells hold), but nothing
+    # matches the selection -> zero clicks.
     db = ResourceDatabase(_two_resource_db(tmp_path))
     grid = DofusGridMapper(ViewportConfig(1920, 1080))
+    p10 = (int(grid.cell_to_pixel(10)[0]), int(grid.cell_to_pixel(10)[1]))
+    p20 = (int(grid.cell_to_pixel(20)[0]), int(grid.cell_to_pixel(20)[1]))
     client = FakeClient()
     runner = HarvestRunner(
         client=client,
@@ -227,8 +234,8 @@ def test_run_item_ids_with_no_map_overlap_is_noop(tmp_path) -> None:
         combat_detect=lambda image: False,
     )
     result = runner.run()
-    assert result == {"available": 0, "harvested": 0, "rounds": 0}
-    assert client.hovered == []
+    assert result == {"available": 0, "harvested": 0, "rounds": 2}
+    assert client.hovered == [p10, p20]
     assert client.clicked == []
 
 
@@ -254,8 +261,8 @@ def test_run_with_no_resources_does_nothing(tmp_path) -> None:
 
 
 def test_run_pauses_on_combat_then_resumes(tmp_path) -> None:
-    # Combat pause lives in sweep_resource's per-cell loop: paused once on the
-    # first capture, then the sweep continues to completion.
+    # Combat pause lives in the per-cell loop: paused once on the first
+    # capture, then the run continues to completion.
     db = ResourceDatabase(_sweep_db(tmp_path))
     grid = DofusGridMapper(ViewportConfig(1920, 1080))
     waits: list[int] = []
@@ -300,7 +307,7 @@ def test_runner_without_combat_detector_never_pauses(tmp_path) -> None:
 
 def test_run_stops_at_checkpoint_after_partial_sweep(tmp_path) -> None:
     # should_stop is observed at every checkpoint: the cell loop breaks after the
-    # first harvest and the run never reaches the map's second resource.
+    # first harvest and the run never reaches the map's second cell.
     db = ResourceDatabase(_two_resource_db(tmp_path))
     grid = DofusGridMapper(ViewportConfig(1920, 1080))
     p10 = (int(grid.cell_to_pixel(10)[0]), int(grid.cell_to_pixel(10)[1]))
@@ -321,6 +328,7 @@ def test_run_stops_at_checkpoint_after_partial_sweep(tmp_path) -> None:
     result = runner.run()
     assert result == {"available": 1, "harvested": 1, "rounds": 1}
     assert client.clicked == [p10]  # cell 20 and resource 400 were never touched
+    assert client.hovered == [p10]  # the stop checkpoint keeps cell 20 unhovered
 
 
 def _discovery_db(tmp_path, *, known_gfx: bool = False):
@@ -547,3 +555,309 @@ def _two_resource_db(tmp_path):
         conn.execute("INSERT INTO gfx_resource_mapping VALUES (100, 289, 'PROBABLE', 0.9, 'now')")
         conn.execute("INSERT INTO gfx_resource_mapping VALUES (101, 400, 'PROBABLE', 0.9, 'now')")
     return path
+
+
+# ------------------------------------------------- 019: the discovery pass
+
+
+def _three_cell_db(tmp_path):
+    """Three interactive cells (10, 20, 30) on map (6,-29), all unmapped gfxs."""
+    path = tmp_path / "db.sqlite"
+    with sqlite3.connect(path) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE maps (map_id INTEGER PRIMARY KEY, world_map INTEGER, pos_x INTEGER, pos_y INTEGER, sub_area_id INTEGER);
+            CREATE TABLE interactions (map_id INTEGER, world_id INTEGER, cell_id INTEGER, interactive_id INTEGER, gfx_id INTEGER);
+            CREATE TABLE resources (item_id INTEGER PRIMARY KEY, name_en TEXT, name_fr TEXT);
+            """
+        )
+        conn.execute("INSERT INTO maps VALUES (10, 1, 6, -29, 1)")
+        conn.execute("INSERT INTO interactions VALUES (10, 1, 10, 1, 100)")
+        conn.execute("INSERT INTO interactions VALUES (10, 1, 20, 1, 101)")
+        conn.execute("INSERT INTO interactions VALUES (10, 1, 30, 1, 102)")
+        conn.execute("INSERT INTO resources VALUES (289, 'Wheat', 'Blé')")
+    return path
+
+
+def test_run_scans_every_interactive_cell_once(tmp_path) -> None:
+    # AC-1: the discovery pass hovers every interactive cell of the map (here
+    # 3 — not the 560-cell grid), exactly once, in sorted cell order.
+    db = ResourceDatabase(_three_cell_db(tmp_path))
+    grid = DofusGridMapper(ViewportConfig(1920, 1080))
+    pixels = [
+        (int(grid.cell_to_pixel(c)[0]), int(grid.cell_to_pixel(c)[1])) for c in (10, 20, 30)
+    ]
+    client = FakeClient()
+    runner = HarvestRunner(
+        client=client,
+        capture=lambda: Image.new("RGB", (10, 10), GREEN),
+        db=db,
+        config=_config(),
+        ocr=lambda image, lang, near=None: "ble epuise",  # nothing available
+        sleep=lambda _s: None,
+        grid=grid,
+        combat_detect=lambda image: False,
+    )
+    result = runner.run()
+    assert result == {"available": 0, "harvested": 0, "rounds": 3}
+    assert client.hovered == pixels
+    assert runner._memory == {10: "skipped", 20: "skipped", 30: "skipped"}
+
+
+def _exception_cell_db(tmp_path):
+    """One interactive cell (42, gfx 650) on map (6,-29), mapped EXCEPTION to
+    Blé 289 — the Incarnam shape: the mapping is low-confidence and wrong."""
+    path = tmp_path / "db.sqlite"
+    with sqlite3.connect(path) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE maps (map_id INTEGER PRIMARY KEY, world_map INTEGER, pos_x INTEGER, pos_y INTEGER, sub_area_id INTEGER);
+            CREATE TABLE interactions (map_id INTEGER, world_id INTEGER, cell_id INTEGER, interactive_id INTEGER, gfx_id INTEGER);
+            CREATE TABLE resources (item_id INTEGER PRIMARY KEY, name_en TEXT, name_fr TEXT);
+            CREATE TABLE gfx_resource_mapping (gfx_id INTEGER PRIMARY KEY, item_id INTEGER, status TEXT NOT NULL, confidence REAL NOT NULL, updated_at TEXT NOT NULL);
+            """
+        )
+        conn.execute("INSERT INTO maps VALUES (10, 1, 6, -29, 1)")
+        conn.execute("INSERT INTO interactions VALUES (10, 1, 42, 1, 650)")
+        conn.execute("INSERT INTO resources VALUES (289, 'Wheat', 'Blé')")
+        conn.execute("INSERT INTO resources VALUES (1782, 'Fish', 'Goujon')")
+        conn.execute("INSERT INTO gfx_resource_mapping VALUES (650, 289, 'EXCEPTION', 0.2, 'now')")
+    return path
+
+
+def test_run_records_discovery_overrides(tmp_path) -> None:
+    # AC-2 (the Incarnam correction): the cell is mapped EXCEPTION to Blé but
+    # the tooltip reads Goujon — the OCR reading replaces the weak mapping as
+    # a runtime override, and the harvest follows the discovered resource.
+    db = ResourceDatabase(_exception_cell_db(tmp_path))
+    grid = DofusGridMapper(ViewportConfig(1920, 1080))
+    p42 = (int(grid.cell_to_pixel(42)[0]), int(grid.cell_to_pixel(42)[1]))
+    client = FakeClient()
+    runner = HarvestRunner(
+        client=client,
+        capture=lambda: Image.new("RGB", (10, 10), GREEN),
+        db=db,
+        config=_config(),
+        ocr=lambda image, lang, near=None: "goujon faucher",
+        sleep=lambda _s: None,
+        grid=grid,
+        combat_detect=lambda image: False,
+    )
+    result = runner.run()
+    assert db.cell_resource(10, 42) == 1782  # EXCEPTION mapping corrected by the OCR
+    assert result == {"available": 1, "harvested": 1, "rounds": 1}
+    assert client.clicked == [p42]
+
+
+def test_run_records_depleted_cell_without_clicking(tmp_path) -> None:
+    # EC-2: a depleted node still teaches the database what the cell holds,
+    # but it is never clicked.
+    db = ResourceDatabase(_exception_cell_db(tmp_path))
+    grid = DofusGridMapper(ViewportConfig(1920, 1080))
+    client = FakeClient()
+    runner = HarvestRunner(
+        client=client,
+        capture=lambda: Image.new("RGB", (10, 10), GREEN),
+        db=db,
+        config=_config(),
+        ocr=lambda image, lang, near=None: "ble epuise",  # depleted
+        sleep=lambda _s: None,
+        grid=grid,
+        combat_detect=lambda image: False,
+    )
+    result = runner.run()
+    assert db.cell_resource(10, 42) == 289  # recorded despite the depletion
+    assert client.clicked == []
+    assert result == {"available": 0, "harvested": 0, "rounds": 1}
+    assert runner._memory == {42: "skipped"}
+
+
+def _unmapped_cell_db(tmp_path):
+    """One interactive cell (43, gfx 651) on map (6,-29) whose gfx has NO
+    mapping at all; Goujon 1782 exists in resources but no gfx maps to it —
+    the live Incarnam shape: the DB never knew the cell held anything."""
+    path = tmp_path / "db.sqlite"
+    with sqlite3.connect(path) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE maps (map_id INTEGER PRIMARY KEY, world_map INTEGER, pos_x INTEGER, pos_y INTEGER, sub_area_id INTEGER);
+            CREATE TABLE interactions (map_id INTEGER, world_id INTEGER, cell_id INTEGER, interactive_id INTEGER, gfx_id INTEGER);
+            CREATE TABLE resources (item_id INTEGER PRIMARY KEY, name_en TEXT, name_fr TEXT);
+            """
+        )
+        conn.execute("INSERT INTO maps VALUES (10, 1, 6, -29, 1)")
+        conn.execute("INSERT INTO interactions VALUES (10, 1, 43, 1, 651)")
+        conn.execute("INSERT INTO resources VALUES (1782, 'Fish', 'Goujon')")
+    return path
+
+
+def test_run_discovers_and_harvests_unmapped_resource(tmp_path) -> None:
+    # AC-2/AC-3 root-cause regression (live Incarnam, 2026-12-21): the cell's
+    # gfx has no mapping and Goujon is absent from every summary, so the old
+    # strict sweep targeted NOTHING here. The discovery pass scans the cell,
+    # learns Goujon from the tooltip, records it and harvests it (no selection).
+    db = ResourceDatabase(_unmapped_cell_db(tmp_path))
+    grid = DofusGridMapper(ViewportConfig(1920, 1080))
+    p43 = (int(grid.cell_to_pixel(43)[0]), int(grid.cell_to_pixel(43)[1]))
+    client = FakeClient()
+    runner = HarvestRunner(
+        client=client,
+        capture=lambda: Image.new("RGB", (10, 10), GREEN),
+        db=db,
+        config=_config(),
+        ocr=lambda image, lang, near=None: "goujon faucher",
+        sleep=lambda _s: None,
+        grid=grid,
+        combat_detect=lambda image: False,
+    )
+    result = runner.run()
+    assert db.cell_resource(10, 43) == 1782  # the DB learned Goujon at runtime
+    assert result == {"available": 1, "harvested": 1, "rounds": 1}
+    assert client.clicked == [p43]
+
+
+def _two_exception_cells_db(tmp_path):
+    """Two interactive cells on map (6,-29): 42 (gfx 650, EXCEPTION->Blé 289)
+    and 43 (gfx 651, EXCEPTION->Orge 400); resources Blé 289, Orge 400,
+    Goujon 1782."""
+    path = tmp_path / "db.sqlite"
+    with sqlite3.connect(path) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE maps (map_id INTEGER PRIMARY KEY, world_map INTEGER, pos_x INTEGER, pos_y INTEGER, sub_area_id INTEGER);
+            CREATE TABLE interactions (map_id INTEGER, world_id INTEGER, cell_id INTEGER, interactive_id INTEGER, gfx_id INTEGER);
+            CREATE TABLE resources (item_id INTEGER PRIMARY KEY, name_en TEXT, name_fr TEXT);
+            CREATE TABLE gfx_resource_mapping (gfx_id INTEGER PRIMARY KEY, item_id INTEGER, status TEXT NOT NULL, confidence REAL NOT NULL, updated_at TEXT NOT NULL);
+            """
+        )
+        conn.execute("INSERT INTO maps VALUES (10, 1, 6, -29, 1)")
+        conn.execute("INSERT INTO interactions VALUES (10, 1, 42, 1, 650)")
+        conn.execute("INSERT INTO interactions VALUES (10, 1, 43, 1, 651)")
+        conn.execute("INSERT INTO resources VALUES (289, 'Wheat', 'Blé')")
+        conn.execute("INSERT INTO resources VALUES (400, 'Barley', 'Orge')")
+        conn.execute("INSERT INTO resources VALUES (1782, 'Fish', 'Goujon')")
+        conn.execute("INSERT INTO gfx_resource_mapping VALUES (650, 289, 'EXCEPTION', 0.2, 'now')")
+        conn.execute("INSERT INTO gfx_resource_mapping VALUES (651, 400, 'EXCEPTION', 0.2, 'now')")
+    return path
+
+
+def test_run_harvests_selection_matches_only(tmp_path) -> None:
+    # AC-3: the selection gates the harvest, not the scan or the recording —
+    # both cells are discovered and recorded; only the cell whose discovered
+    # resource is selected (289) is clicked.
+    db = ResourceDatabase(_two_exception_cells_db(tmp_path))
+    grid = DofusGridMapper(ViewportConfig(1920, 1080))
+    p42 = (int(grid.cell_to_pixel(42)[0]), int(grid.cell_to_pixel(42)[1]))
+    p43 = (int(grid.cell_to_pixel(43)[0]), int(grid.cell_to_pixel(43)[1]))
+
+    def ocr(image, lang, near=None):
+        return "goujon faucher" if near == p42 else "ble faucher"
+
+    client = FakeClient()
+    runner = HarvestRunner(
+        client=client,
+        capture=lambda: Image.new("RGB", (10, 10), GREEN),
+        db=db,
+        config=_config(item_ids=[289]),
+        ocr=ocr,
+        sleep=lambda _s: None,
+        grid=grid,
+        combat_detect=lambda image: False,
+    )
+    result = runner.run()
+    # cell 42: EXCEPTION->Blé corrected by the OCR to Goujon 1782 (not selected)
+    assert db.cell_resource(10, 42) == 1782
+    # cell 43: EXCEPTION->Orge corrected by the OCR to Blé 289 (selected)
+    assert db.cell_resource(10, 43) == 289
+    assert client.clicked == [p43]
+    assert result == {"available": 1, "harvested": 1, "rounds": 2}
+
+
+def _two_worlds_db(tmp_path, name: str = "db"):
+    """The shared-coordinate collision: (6,-29) exists in worlds 1 and 2 —
+    world 1's map 10 holds cell 10 (gfx 100 -> Blé 289), world 2's map 11
+    holds cell 20 (gfx 101 -> Orge 400)."""
+    path = tmp_path / f"{name}.sqlite"
+    with sqlite3.connect(path) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE maps (map_id INTEGER PRIMARY KEY, world_map INTEGER, pos_x INTEGER, pos_y INTEGER, sub_area_id INTEGER);
+            CREATE TABLE interactions (map_id INTEGER, world_id INTEGER, cell_id INTEGER, interactive_id INTEGER, gfx_id INTEGER);
+            CREATE TABLE resources (item_id INTEGER PRIMARY KEY, name_en TEXT, name_fr TEXT);
+            CREATE TABLE gfx_resource_mapping (gfx_id INTEGER PRIMARY KEY, item_id INTEGER, status TEXT NOT NULL, confidence REAL NOT NULL, updated_at TEXT NOT NULL);
+            """
+        )
+        conn.execute("INSERT INTO maps VALUES (10, 1, 6, -29, 1)")
+        conn.execute("INSERT INTO maps VALUES (11, 2, 6, -29, 1)")
+        conn.execute("INSERT INTO interactions VALUES (10, 1, 10, 1, 100)")
+        conn.execute("INSERT INTO interactions VALUES (11, 2, 20, 1, 101)")
+        conn.execute("INSERT INTO resources VALUES (289, 'Wheat', 'Blé')")
+        conn.execute("INSERT INTO resources VALUES (400, 'Barley', 'Orge')")
+        conn.execute("INSERT INTO gfx_resource_mapping VALUES (100, 289, 'PROBABLE', 0.9, 'now')")
+        conn.execute("INSERT INTO gfx_resource_mapping VALUES (101, 400, 'PROBABLE', 0.9, 'now')")
+    return path
+
+
+def test_run_world_map_filters_cells_and_overrides(tmp_path) -> None:
+    # AC-5/EC-7: with the step's world, the discovery pass scans and records
+    # only that world's map — the other world's cells are untouched.
+    db = ResourceDatabase(_two_worlds_db(tmp_path))
+    grid = DofusGridMapper(ViewportConfig(1920, 1080))
+    p10 = (int(grid.cell_to_pixel(10)[0]), int(grid.cell_to_pixel(10)[1]))
+    client = FakeClient()
+    runner = HarvestRunner(
+        client=client,
+        capture=lambda: Image.new("RGB", (10, 10), GREEN),
+        db=db,
+        config=_config(world_map=1),
+        ocr=lambda image, lang, near=None: "ble faucher",
+        sleep=lambda _s: None,
+        grid=grid,
+        combat_detect=lambda image: False,
+    )
+    result = runner.run()
+    assert client.hovered == [p10]  # only world 1's cell
+    assert db.cell_resource(10, 10) == 289
+    assert db.cell_resource(11, 20) is None  # world 2 untouched
+    assert result == {"available": 1, "harvested": 1, "rounds": 1}
+
+    # EC-8 (documented limitation): single-map mode carries no world, so the
+    # unfiltered lookup scans the union of the worlds' cells at the coordinate.
+    db2 = ResourceDatabase(_two_worlds_db(tmp_path, "union"))
+    client2 = FakeClient()
+    runner2 = HarvestRunner(
+        client=client2,
+        capture=lambda: Image.new("RGB", (10, 10), GREEN),
+        db=db2,
+        config=_config(),  # no world_map: the union (single-map limitation)
+        ocr=lambda image, lang, near=None: "ble faucher",
+        sleep=lambda _s: None,
+        grid=grid,
+        combat_detect=lambda image: False,
+    )
+    result2 = runner2.run()
+    assert client2.hovered == [p10, (int(grid.cell_to_pixel(20)[0]), int(grid.cell_to_pixel(20)[1]))]
+    assert result2 == {"available": 2, "harvested": 2, "rounds": 2}
+
+
+def test_run_session_memory_no_revisit(tmp_path) -> None:
+    # AC-1/AC-4: a cell visited in one run() is never revisited by a second
+    # run() on the same runner — session memory, nothing persisted.
+    db = ResourceDatabase(_two_resource_db(tmp_path))
+    grid = DofusGridMapper(ViewportConfig(1920, 1080))
+    client = FakeClient()
+    runner = HarvestRunner(
+        client=client,
+        capture=lambda: Image.new("RGB", (10, 10), GREEN),
+        db=db,
+        config=_config(),
+        ocr=lambda image, lang, near=None: "ble epuise",  # nothing available
+        sleep=lambda _s: None,
+        grid=grid,
+        combat_detect=lambda image: False,
+    )
+    first = runner.run()
+    second = runner.run()
+    assert first == {"available": 0, "harvested": 0, "rounds": 2}
+    assert second == {"available": 0, "harvested": 0, "rounds": 0}
+    assert len(client.hovered) == 2  # the second run re-hovered nothing

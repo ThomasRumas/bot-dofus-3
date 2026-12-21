@@ -87,8 +87,9 @@ class HarvestRunController:
     def start(self, map_x: int, map_y: int, item_ids: list[int] | None = None) -> RunInfo:
         """Begin a harvest run in a background worker; reject while one is active.
 
-        ``item_ids`` restricts the sweep to the selected resources (intersection
-        with the map's); None sweeps every resource the database lists.
+        ``item_ids`` gates the harvest to cells whose discovered resource is
+        selected; every interactive cell is still scanned and recorded. None
+        harvests every discovered resource.
         """
         with self._lock:
             if self._info.state in ("running", "stopping"):
@@ -116,8 +117,9 @@ class HarvestRunController:
 
         The launch asserts the character is already on ``steps[0]`` (Q6a): the
         runner harvests each map in order, then moves toward the next with one
-        cardinal hotkey + a random delay. ``item_ids`` restricts every map's
-        sweep (intersection with the map's); None sweeps every resource.
+        cardinal hotkey + a random delay. ``item_ids`` gates each map's harvest
+        (cells whose discovered resource is selected); None harvests every
+        discovered resource.
         """
         # Local so the worker lambda closes over the narrowed (non-None) factory.
         factory = self._path_runner_factory
