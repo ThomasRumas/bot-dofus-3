@@ -1,4 +1,4 @@
-"""Tests for feature 011: CLI smoke-test runner (TestRunner + main).
+"""Tests for the smoke-test runner (``TestRunner`` in ``application/smoke.py``).
 
 Uses the **real** :class:`DofusClient` as a proof of concept: only its pyautogui IO
 boundary is stubbed (``patch.object`` on the client service module) and a fake window
@@ -10,9 +10,8 @@ from __future__ import annotations
 
 import random
 from collections.abc import Callable
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import call, patch
 
-from bot_dofus_3 import bootstrap, cli
 from bot_dofus_3.application import smoke
 from bot_dofus_3.domain.movement import Direction
 from bot_dofus_3.domain.window import Window
@@ -95,47 +94,6 @@ def test_run_returns_move_click_summary():
     assert result == {"moves": len(list(Direction)), "clicks": smoke.RANDOM_CLICKS}
 
 
-def test_main_wires_logger_client_and_runner():
-    # AC-5 + AC-6: main() builds Logger -> DofusClient, focuses Dofus, loads the farm
-    # config, then constructs and runs the FarmRunner. Focus happens before the run.
-    order: list[str] = []
-    with (
-        patch.object(bootstrap, "Logger") as logger_cls,
-        patch.object(bootstrap, "DofusClient") as client_cls,
-        patch.object(bootstrap, "load_farm_config") as load_config,
-        patch.object(bootstrap, "FarmRunner") as runner_cls,
-        patch.object(bootstrap, "get_focus_service") as focus_factory,
-    ):
-        logger_cls.return_value = MagicMock()
-        client_cls.return_value = MagicMock()
-        load_config.return_value = MagicMock()
-        runner_cls.return_value = MagicMock()
-
-        focus_factory.side_effect = lambda *a, **k: (
-            order.append("get_focus_service") or focus_factory.return_value
-        )
-        focus_factory.return_value.focus.side_effect = lambda *a, **k: order.append("focus")
-        runner_cls.return_value.run.side_effect = lambda *a, **k: order.append("run")
-
-        cli.main()
-
-        logger_cls.assert_called_once_with()
-        client_cls.assert_called_once_with(logger=logger_cls.return_value)
-        # AC-6: focus precedes the run.
-        assert order == ["get_focus_service", "focus", "run"]
-        focus_factory.return_value.focus.assert_called_once()
-        load_config.assert_called_once_with("examples/farm_example.json")
-        # FarmRunner built with the client, the parsed config, the logger, and the
-        # per-occurrence focus re-apply.
-        runner_cls.assert_called_once_with(
-            client=client_cls.return_value,
-            config=load_config.return_value,
-            logger=logger_cls.return_value,
-            focus=focus_factory.return_value.focus,
-        )
-        runner_cls.return_value.run.assert_called_once()
-
-
 def test_run_custom_directions_moves_only_those():
     # EC-1: a custom directions list drives only those moves; summary reflects it.
     with patch.object(client_module, "pyautogui") as pyautogui:
@@ -152,7 +110,8 @@ def test_run_zero_area_window_clicks_only_corner():
         make_runner(window=small).run()
     for screen_call in pyautogui.click.call_args_list:
         screen_x, screen_y = screen_call.args
-        assert (screen_x - small.left, screen_y - small.top) == (0, 0)
+        rel_x, rel_y = screen_x - small.left, screen_y - small.top
+        assert (rel_x, rel_y) == (0, 0)
 
 
 def test_run_sleep_never_uses_real_time_sleep():

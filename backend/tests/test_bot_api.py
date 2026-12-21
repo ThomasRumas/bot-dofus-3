@@ -1,0 +1,258 @@
+"""Contract tests for the bot-control API: start, monitor and stop a harvest run.
+
+The production entry point (``create_app`` via TestClient) drives a real
+``HarvestRunController`` and a real ``HarvestRunner`` over the seams the code
+owns (client, capture, database, OCR, sleep, combat) — no pyautogui, no real
+window, no OCR binary. The studio ports the bot routes never touch are mocks.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+from unittest.mock import MagicMock
+
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from bot_dofus_3.application.harvest import HarvestConfig, HarvestRunner
+from bot_dofus_3.application.runs import HarvestRunController
+from bot_dofus_3.domain.grid import DofusGridMapper, ViewportConfig
+from bot_dofus_3.infrastructure.map_resources import ResourceDatabase
+from bot_dofus_3.presentation.http.app import create_app
+
+GREEN = (40, 90, 40)
+
+
+def _harvest_db(tmp_path: Path) -> Path:
+    """Cells 10 (Blé 289) and 20 (Orge 400), both PROBABLE mappings."""
+    path = tmp_path / "db.sqlite"
+    with sqlite3.connect(path) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE maps (map_id INTEGER PRIMARY KEY, world_map INTEGER, pos_x INTEGER, pos_y INTEGER, sub_area_id INTEGER);
+            CREATE TABLE interactions (map_id INTEGER, world_id INTEGER, cell_id INTEGER, interactive_id INTEGER, gfx_id INTEGER);
+            CREATE TABLE resources (item_id INTEGER PRIMARY KEY, name_en TEXT, name_fr TEXT);
+            CREATE TABLE gfx_resource_mapping (gfx_id INTEGER PRIMARY KEY, item_id INTEGER, status TEXT NOT NULL, confidence REAL NOT NULL, updated_at TEXT NOT NULL);
+            """
+        )
+        conn.execute("INSERT INTO maps VALUES (10, 1, 6, -29, 1)")
+        conn.execute("INSERT INTO interactions VALUES (10, 1, 10, 1, 100)")
+        conn.execute("INSERT INTO interactions VALUES (10, 1, 20, 1, 101)")
+        conn.execute("INSERT INTO resources VALUES (289, 'Wheat', 'Blé')")
+        conn.execute("INSERT INTO resources VALUES (400, 'Barley', 'Orge')")
+        conn.execute("INSERT INTO gfx_resource_mapping VALUES (100, 289, 'PROBABLE', 0.9, 'now')")
+        conn.execute("INSERT INTO gfx_resource_mapping VALUES (101, 400, 'PROBABLE', 0.9, 'now')")
+    return path
+
+
+class _RecordingClient:
+    """The harvest client seam: records clicks, invents no screen."""
+
+    def hover(self, x: int, y: int) -> tuple[int, int]:
+        return (x, y)
+
+    def click(self, x: int, y: int) -> tuple[int, int]:
+        return (x, y)
+
+
+def _blocking_sleep(gate: threading.Event) -> Callable[[float], None]:
+    """Sleep that parks the worker on ``gate`` at every pause."""
+
+    def _sleep(_seconds: float) -> None:
+        gate.wait(timeout=10)
+
+    return _sleep
+
+
+def _gated_sleep(gate: threading.Event, blocked: threading.Event) -> Callable[[float], None]:
+    """Sleep that passes the first pause and parks the worker on ``gate`` after it.
+
+    The runner's pause order per cell is hover-wait then inter-harvest wait, so
+    the second pause is the one right after the first cell was harvested: once
+    ``blocked`` is set, the run is mid-flight with one cell harvested.
+    """
+    calls = 0
+
+    def _sleep(_seconds: float) -> None:
+        nonlocal calls
+        calls += 1
+        if calls >= 2:
+            blocked.set()
+            gate.wait(timeout=10)
+
+    return _sleep
+
+
+def _make_client(
+    tmp_path: Path,
+    *,
+    sleep: Callable[[float], None] | None = None,
+    ocr_raises: bool = False,
+    factory_raises: bool = False,
+) -> TestClient:
+    """A real controller + real runner over faked owned seams, served by create_app."""
+    db_path = _harvest_db(tmp_path)
+    grid = DofusGridMapper(ViewportConfig(1920, 1080))
+    client = _RecordingClient()
+
+    def runner_factory(config: HarvestConfig, should_stop: Callable[[], bool]) -> HarvestRunner:
+        if factory_raises:
+            raise RuntimeError("no Dofus window")
+
+        def ocr(image: Image.Image, lang: str, near: tuple[int, int] | None = None) -> str:
+            if ocr_raises:
+                raise ValueError("ocr exploded")
+            return "ble faucher"  # every visited cell is available
+
+        return HarvestRunner(
+            client=client,
+            capture=lambda: Image.new("RGB", (10, 10), GREEN),
+            db=ResourceDatabase(db_path),
+            config=config,
+            ocr=ocr,
+            sleep=sleep if sleep is not None else (lambda _s: None),
+            grid=grid,
+            combat_detect=lambda image: False,
+            should_stop=should_stop,
+        )
+
+    controller = HarvestRunController(db_path=str(db_path), runner_factory=runner_factory)
+    # The studio ports the bot routes never touch; the bot surface is what we test.
+    app = create_app(MagicMock(), MagicMock(), Path("missing-icons"), runs=controller)
+    return TestClient(app)
+
+
+def _wait_for_state(client: TestClient, states: tuple[str, ...], timeout: float = 5.0) -> dict:
+    """Poll the run endpoint until the run reaches one of ``states``."""
+    deadline = time.monotonic() + timeout
+    last: dict = {}
+    while time.monotonic() < deadline:
+        last = client.get("/api/bot/runs/current").json()
+        if last["state"] in states:
+            return last
+        time.sleep(0.01)
+    raise AssertionError(f"run never reached {states}; last snapshot: {last}")
+
+
+def _wait_until(predicate: Callable[[], bool], timeout: float = 5.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(0.01)
+    raise AssertionError("condition never met within the timeout")
+
+
+def test_current_run_is_idle_initially(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+    response = client.get("/api/bot/runs/current")
+    assert response.status_code == 200
+    assert response.json() == {
+        "state": "idle",
+        "map_x": None,
+        "map_y": None,
+        "result": None,
+        "error": None,
+    }
+
+
+def test_start_returns_running_and_completes(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+    response = client.post("/api/bot/runs", json={"map_x": 6, "map_y": -29})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["state"] == "running"
+    assert body["map_x"] == 6
+    assert body["map_y"] == -29
+    assert body["result"] is None
+    assert body["error"] is None
+
+    done = _wait_for_state(client, ("completed",))
+    assert done["result"] == {"available": 2, "harvested": 2, "rounds": 2}
+    assert done["error"] is None
+    # EC-2: a terminal run cannot be stopped.
+    assert client.post("/api/bot/runs/stop").status_code == 409
+
+
+def test_start_while_running_is_conflict(tmp_path: Path) -> None:
+    gate = threading.Event()
+    client = _make_client(tmp_path, sleep=_blocking_sleep(gate))
+    first = client.post("/api/bot/runs", json={"map_x": 6, "map_y": -29})
+    assert first.status_code == 200
+    _wait_for_state(client, ("running",))
+
+    second = client.post("/api/bot/runs", json={"map_x": 6, "map_y": -29})
+    assert second.status_code == 409
+    assert second.json()["detail"] == "a harvest run is already active"
+
+    gate.set()
+    _wait_for_state(client, ("completed",))
+
+
+def test_stop_ends_run_as_stopped_with_partial_result(tmp_path: Path) -> None:
+    gate = threading.Event()
+    blocked = threading.Event()
+    client = _make_client(tmp_path, sleep=_gated_sleep(gate, blocked))
+    client.post("/api/bot/runs", json={"map_x": 6, "map_y": -29})
+    # The worker harvested its first cell and is parked in the inter-harvest wait.
+    _wait_until(blocked.is_set)
+
+    stopping = client.post("/api/bot/runs/stop")
+    assert stopping.status_code == 200
+    assert stopping.json()["state"] == "stopping"
+
+    gate.set()
+    stopped = _wait_for_state(client, ("stopped", "completed"))
+    assert stopped["state"] == "stopped"
+    assert stopped["result"] == {"available": 1, "harvested": 1, "rounds": 1}
+    assert stopped["map_x"] == 6
+    assert stopped["error"] is None
+
+    # The run ended on a terminal state: a new one is accepted and runs to completion.
+    restarted = client.post("/api/bot/runs", json={"map_x": 6, "map_y": -29})
+    assert restarted.status_code == 200
+    assert restarted.json()["state"] == "running"
+    _wait_for_state(client, ("completed",))
+
+
+def test_stop_when_idle_is_conflict(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+    response = client.post("/api/bot/runs/stop")
+    assert response.status_code == 409
+    assert response.json()["detail"] == "no harvest run is active"
+
+
+def test_runner_failure_surfaces_as_error(tmp_path: Path) -> None:
+    client = _make_client(tmp_path, ocr_raises=True)
+    response = client.post("/api/bot/runs", json={"map_x": 6, "map_y": -29})
+    assert response.status_code == 200
+
+    failed = _wait_for_state(client, ("error",))
+    assert failed["error"] == "ocr exploded"
+    assert failed["result"] is None
+    assert failed["map_x"] == 6
+    # A failed run is terminal: starting again is accepted.
+    assert client.post("/api/bot/runs", json={"map_x": 6, "map_y": -29}).status_code == 200
+
+
+def test_factory_failure_surfaces_as_error(tmp_path: Path) -> None:
+    # The factory runs inside the worker: its failure is a run failure, not a 500.
+    client = _make_client(tmp_path, factory_raises=True)
+    response = client.post("/api/bot/runs", json={"map_x": 6, "map_y": -29})
+    assert response.status_code == 200
+
+    failed = _wait_for_state(client, ("error",))
+    assert failed["error"] == "no Dofus window"
+    assert failed["result"] is None
+
+
+def test_start_requires_coordinates(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+    assert client.post("/api/bot/runs", json={}).status_code == 422
+    assert client.post("/api/bot/runs", json={"map_x": "six", "map_y": -29}).status_code == 422
+    # A rejected start never touched the run state.
+    assert client.get("/api/bot/runs/current").json()["state"] == "idle"

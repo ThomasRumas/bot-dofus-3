@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from typing import Any
 
 from PIL import Image
@@ -185,6 +186,31 @@ def test_run_pauses_on_combat_then_resumes(tmp_path) -> None:
     assert waits == [1]  # paused once on combat, then continued
 
 
+def test_run_stops_at_checkpoint_after_partial_sweep(tmp_path) -> None:
+    # should_stop is observed at every checkpoint: the cell loop breaks after the
+    # first harvest and the run never reaches the map's second resource.
+    db = ResourceDatabase(_two_resource_db(tmp_path))
+    grid = DofusGridMapper(ViewportConfig(1920, 1080))
+    p10 = (int(grid.cell_to_pixel(10)[0]), int(grid.cell_to_pixel(10)[1]))
+    client = FakeClient()
+    stop = threading.Event()
+
+    runner = HarvestRunner(
+        client=client,
+        capture=lambda: Image.new("RGB", (10, 10), GREEN),
+        db=db,
+        config=_config(),
+        ocr=lambda image, lang, near=None: "ble faucher",  # every visited cell is available
+        sleep=lambda _s: stop.set(),  # the first wait after a harvest requests the stop
+        grid=grid,
+        combat_detect=lambda image: False,
+        should_stop=stop.is_set,
+    )
+    result = runner.run()
+    assert result == {"available": 1, "harvested": 1, "rounds": 1}
+    assert client.clicked == [p10]  # cell 20 and resource 400 were never touched
+
+
 def _discovery_db(tmp_path, *, known_gfx: bool = False):
     """A real DB with one interactive cell (42, gfx 650) on map (6,-29)."""
     path = tmp_path / "db.sqlite"
@@ -265,7 +291,7 @@ def _sweep_db(tmp_path):
 
 
 def test_target_cells_include_weak_when_requested(tmp_path) -> None:
-    # An explicit --resource sweep visits weakly mapped cells too, in listed
+    # An explicit include_weak sweep visits weakly mapped cells too, in listed
     # order (first cell first); auto sweeps still exclude them.
     path = _sweep_db(tmp_path)
     db = ResourceDatabase(path)

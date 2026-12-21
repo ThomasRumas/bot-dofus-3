@@ -8,11 +8,11 @@ pixel, hovers, OCRs the tooltip, and classifies it.
 ## Behaviour
 
 - The target `resource_id` is the **first resource detected** on the map (or the one
-  asked by the user via `--resource`).
+  asked for explicitly via `sweep_resource(item_id)`).
 - The DB supplies the map's `cell_id` list for that resource: runtime-confirmed cells
   first (`cell_overrides`), then gfx mappings with **PROBABLE/CONFIRMED** status from
-  the global resolution (weak associations — CANDIDATE/AMBIGUOUS/EXCEPTION — are shown
-  by `--show-map` but never auto-targeted).
+  the global resolution (weak associations — CANDIDATE/AMBIGUOUS/EXCEPTION — are
+  never auto-targeted).
 - Each `cell_id` is visited **at most once per session** and remembered in a
   **per-session memory** — never persisted (no file, no database):
   - `available` → harvest (click), log *"harvest available -> clicking, will not go on
@@ -23,12 +23,9 @@ pixel, hovers, OCRs the tooltip, and classifies it.
 - When a resource's area is cleaned up (all its cells visited), the bot moves on to the
   **next resource on the map**; when every listed resource is done, the map is cleaned
   up and the caller moves on to the next map.
-- An explicit `--resource ITEM_ID` sweep also visits every cell the DB lists for that
-  resource at any resolution status (weak associations included — you asked for it),
-  starting from the first cell in the list.
-- `--show-map` hides resources Dofus Maps does not list for the map (unless runtime-
-  confirmed in game): the map's composition follows the reference, not the global gfx
-  mapping (a graphic shared with another resource can be present on other maps only).
+- An explicit `sweep_resource(item_id, include_weak=True)` call also visits every cell
+  the DB lists for that resource at any resolution status (weak associations included —
+  you asked for it), starting from the first cell in the list.
 - Association/discovery still runs on every hover: an unknown cell's resource is OCR'd,
   resolved and written to `cell_overrides`.
 

@@ -35,14 +35,14 @@ root is `backend/`): `domain/` (pure rules), `application/` (use cases + ports),
 | `domain/movement`, `domain/grid` | Direction (N/S/W/E) to keyboard-combo mapping; resolution-independent isometric `cell_id` <-> pixel mapper. |
 | `domain/tooltip`, `domain/resources`, `domain/window`, `domain/errors` | Tooltip classification + name normalisation; resource entities; window geometry; domain errors. |
 | `application/farm`, `application/harvest`, `application/smoke` | The config-driven farming loop, the one-map harvest loop / resource sweep, the smoke-test runner. |
-| `application/studio`, `application/ports` | The studio use cases (dashboard, viewer, review) and the port protocols they depend on. |
+| `application/studio`, `application/runs`, `application/ports` | The studio use cases (dashboard, viewer, review), the single-run control the bot API drives, and the port protocols they depend on. |
 | `infrastructure/client`, `infrastructure/capture`, `infrastructure/ocr`, `infrastructure/combat` | All real input via `pyautogui` (clicks, movement hotkeys); window capture; tooltip isolation + OCR; fight detection. |
 | `infrastructure/window`, `infrastructure/focus`, `infrastructure/logger` | Locates the Dofus window; brings it to the foreground (macOS via AppleScript); timestamped log lines to stdout or a file. |
 | `infrastructure/map_resources`, `infrastructure/gfx_resolution`, `infrastructure/studio_store`, `infrastructure/dofus_maps` | The harvested map resource database (gfx/cell -> resource); global gfx -> resource resolution (observations, candidates, statused mappings, conflicts); the studio's SQLite surface; the dofus-maps JSON cache. |
 | `presentation/http` | The studio's FastAPI app: thin routers, boundary schemas, static frontend. |
 
-`cli.py`, `harvest_cli.py` and `studio/` are the entry points; they delegate the
-wiring to `bootstrap.py`.
+`studio/` is the only entry point (`python -m bot_dofus_3.studio`); it delegates the
+wiring to `bootstrap.py`. The bot itself is driven only through the API it serves.
 
 ## Requirements
 
@@ -91,47 +91,37 @@ That builds the image and runs three idempotent steps into `./data`:
    `map_resource`) are dropped; raw data is never touched.
 
 The same steps run locally with `uv` if you prefer (see
-`docs/data/harvest-resources.md` §6 for the details and the mermaid flow). The bot itself still
-runs locally with `uv run --project backend python -m bot_dofus_3.cli`.
+`docs/data/harvest-resources.md` §6 for the details and the mermaid flow). The bot itself is
+started the same way and driven through the API the studio serves.
 
 ## Usage
 
-Start the bot:
+The bot is driven only through the studio's HTTP API — there is no user-facing CLI. Start the
+server (position your character on the target map first):
 
 ```bash
-uv run --project backend python -m bot_dofus_3.cli
+uv run --project backend python -m bot_dofus_3.studio   # http://127.0.0.1:8000
 ```
 
-Then follow the on-screen instructions:
-
-1. In Dofus, use `/travel` to reach the first map of the path.
-2. Play that first map manually to collect.
-3. Return to the terminal and press **Enter** to let the bot run the configured loop.
-
-The path, direction order, occurrence count and delays are read from a JSON config (see
-`examples/farm_example.json`).
-
-## Harvesting a map
-
-Position your character on the target map, then run the harvest loop:
+Then control the single harvest run over `/api/bot`; every endpoint returns one run-info
+shape (`state` idle/running/stopping/stopped/completed/error, the map coordinates, `result`,
+`error`):
 
 ```bash
-uv run --project backend python -m bot_dofus_3.harvest_cli --x 6 --y -29
+curl -X POST http://127.0.0.1:8000/api/bot/runs -H 'content-type: application/json' \
+    -d '{"map_x": 6, "map_y": -29}'    # start a run on that map
+curl http://127.0.0.1:8000/api/bot/runs/current         # monitor it
+curl -X POST http://127.0.0.1:8000/api/bot/runs/stop    # stop it
 ```
 
-Options:
+Only one run is active at a time (the physical client): starting while a run is active
+returns 409, and so does stopping when no run is active. A failed run (e.g. the Dofus window
+is not found) ends in `error` with the message and can be restarted. Stop is cooperative: the
+runner ends at its next checkpoint — between cells or between resource rounds — and the run
+ends `stopped` carrying its partial result.
 
-- `--debug` — save each hovered tooltip crop (`point_<x>_<y>_box/full/region.png`) and each
-  pre-click frame (`frame_cell_<id>.png`) to `data/debug`.
-- `--resource ITEM_ID` — sweep only that resource: visits every cell the DB lists for it
-  (any resolution status — weak associations included, since you asked for it), starting
-  from the first cell (deterministic completeness check).
-- `--show-map` — print the map's collectible cells with their resource, resolution status and
-  confidence, then exit (debug inspection, no harvesting). Resources Dofus Maps does not list
-  for this map are hidden (unless the bot confirmed them in game): the map's composition
-  follows the reference.
-
-When a fight appears (red/blue cells) the bot pauses and waits for you to press **Enter**.
+When a fight appears (red/blue cells) the run pauses and polls the screen until the fight
+clears; a requested stop then lands at the next checkpoint.
 
 See `docs/harvest-loop.md` for the full flow diagram.
 

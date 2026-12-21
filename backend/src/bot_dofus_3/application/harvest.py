@@ -73,6 +73,9 @@ class HarvestRunner:
         combat_wait: Callable[[], None] | None = None,
         # Debug-only: crops the hovered tooltip box in _save_debug; None saves the full frame.
         tooltip_box: Callable[..., tuple[int, int, int, int] | None] | None = None,
+        # Cooperative stop (the API run controller injects it): checked between cells and
+        # between resource rounds; None never stops (the default).
+        should_stop: Callable[[], bool] | None = None,
     ) -> None:
         self._client = client
         self._capture = capture
@@ -86,6 +89,7 @@ class HarvestRunner:
         self._combat_detect = combat_detect
         self._combat_wait = combat_wait
         self._tooltip_box = tooltip_box
+        self._should_stop = should_stop
         #: cell_id -> "collected" | "skipped" for the current sweep (inspectable).
         self._memory: dict[int, str] = {}
         # cell_id -> [(map_id, gfx_id), ...]; a cell can hold several interactives.
@@ -97,6 +101,10 @@ class HarvestRunner:
     def _log(self, message: str) -> None:
         if self._logger is not None:
             self._logger.log(message)
+
+    def _stop_requested(self) -> bool:
+        """Cooperative stop signal (injected by the API run controller); None never stops."""
+        return self._should_stop is not None and self._should_stop()
 
     def _load_names(self) -> set[str]:
         """Normalised harvest resource names present on the configured map."""
@@ -167,9 +175,9 @@ class HarvestRunner:
 
         Strict mode (auto sweeps): runtime-confirmed cells and PROBABLE/CONFIRMED
         mappings only — weakly associated graphics are never auto-targeted. With
-        ``include_weak`` (explicit ``--resource``), every cell the DB lists for the
-        resource at any resolution status is included. Cells are visited in listed
-        order, starting from the first.
+        ``include_weak=True``, every cell the DB lists for the resource at any
+        resolution status is included. Cells are visited in listed order, starting
+        from the first.
         """
         cells: set[int] = set()
         for cell_id, entries in self._cells.items():
@@ -185,8 +193,8 @@ class HarvestRunner:
     def sweep_resource(self, item_id: int, *, include_weak: bool = False) -> dict[str, int]:
         """Sweep every cell that can hold ``item_id`` — one visit per cell, one pass.
 
-        ``include_weak`` (explicit ``--resource``) also visits cells the DB lists for
-        the resource at any resolution status, starting from the first cell.
+        ``include_weak=True`` also visits cells the DB lists for the resource at
+        any resolution status, starting from the first cell.
 
         Session memory decides where the bot goes: a cell visited this session is
         never revisited ("I'm on this cell, harvest is not available / available,
@@ -199,6 +207,9 @@ class HarvestRunner:
         names = self._load_names()
         available = harvested = 0
         for cell_id in target:
+            if self._stop_requested():
+                self._log("Stop requested; ending sweep")
+                break
             if cell_id in self._memory:
                 self._log(
                     f"cell {cell_id}: already visited this session ({self._memory[cell_id]}) "
@@ -291,6 +302,9 @@ class HarvestRunner:
         self._log(f"Harvest map ({self._config.map_x},{self._config.map_y}): {len(names)} resource names")
         available = harvested = rounds = 0
         for item_id in self._map_resource_ids():
+            if self._stop_requested():
+                self._log("Stop requested; ending harvest run")
+                break
             if self._config.max_rounds is not None and rounds >= self._config.max_rounds:
                 self._log(f"Max rounds reached ({rounds}); stopping")
                 break

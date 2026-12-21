@@ -8,6 +8,8 @@ frontend consumes.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel
 
 __all__ = [
@@ -17,6 +19,9 @@ __all__ = [
     "DashboardRow",
     "GfxPair",
     "HarvestPosition",
+    "HarvestRunInfo",
+    "HarvestRunResult",
+    "HarvestRunStartRequest",
     "MapAt",
     "MapCells",
     "MappingRow",
@@ -164,3 +169,28 @@ class AssociateResult(BaseModel):
     old: MappingRow | None
     new: MappingRow | None
     superseded: list[int]
+
+
+class HarvestRunStartRequest(BaseModel):
+    """Start one harvest run on a map."""
+
+    map_x: int
+    map_y: int
+
+
+class HarvestRunResult(BaseModel):
+    """What a finished harvest run gathered."""
+
+    available: int
+    harvested: int
+    rounds: int
+
+
+class HarvestRunInfo(BaseModel):
+    """The bot-control run snapshot the frontend polls."""
+
+    state: Literal["idle", "running", "stopping", "stopped", "completed", "error"]
+    map_x: int | None
+    map_y: int | None
+    result: HarvestRunResult | None
+    error: str | None

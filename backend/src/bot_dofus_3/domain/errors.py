@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-__all__ = ["CellGfxNotFound", "DomainError", "MapNotFound"]
+__all__ = [
+    "CellGfxNotFound",
+    "DomainError",
+    "MapNotFound",
+    "NoActiveRun",
+    "RunAlreadyActive",
+]
 
 
 class DomainError(Exception):
@@ -15,3 +21,11 @@ class MapNotFound(DomainError):
 
 class CellGfxNotFound(DomainError):
     """The cell holds no interactive gfx, so there is nothing to confirm."""
+
+
+class RunAlreadyActive(DomainError):
+    """A harvest run is already active; only one run drives the physical client."""
+
+
+class NoActiveRun(DomainError):
+    """No harvest run is active, so there is nothing to stop."""

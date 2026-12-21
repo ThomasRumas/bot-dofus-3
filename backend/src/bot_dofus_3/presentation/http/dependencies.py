@@ -12,8 +12,16 @@ from typing import Annotated
 from fastapi import Depends, Request
 
 from bot_dofus_3.application.ports import DofusMaps, StudioStore
+from bot_dofus_3.application.runs import HarvestRunControl
 
-__all__ = ["DofusMapsDep", "StudioStoreDep", "get_dofus_maps", "get_studio_store"]
+__all__ = [
+    "DofusMapsDep",
+    "RunControlDep",
+    "StudioStoreDep",
+    "get_dofus_maps",
+    "get_run_control",
+    "get_studio_store",
+]
 
 
 def get_studio_store(request: Request) -> StudioStore:
@@ -26,5 +34,11 @@ def get_dofus_maps(request: Request) -> DofusMaps:
     return request.app.state.dofus_maps
 
 
+def get_run_control(request: Request) -> HarvestRunControl:
+    """Framework boundary; reads the run controller from the app container."""
+    return request.app.state.runs
+
+
 StudioStoreDep = Annotated[StudioStore, Depends(get_studio_store)]
 DofusMapsDep = Annotated[DofusMaps, Depends(get_dofus_maps)]
+RunControlDep = Annotated[HarvestRunControl, Depends(get_run_control)]
