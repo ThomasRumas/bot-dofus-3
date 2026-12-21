@@ -10,7 +10,7 @@ from PIL import Image
 
 from bot_dofus_3.application.harvest import HarvestConfig, HarvestRunner
 from bot_dofus_3.domain.grid import DofusGridMapper, ViewportConfig
-from bot_dofus_3.domain.tooltip import classify_tooltip
+from bot_dofus_3.domain.tooltip import classify_tooltip, normalize_name
 from bot_dofus_3.infrastructure.map_resources import ResourceDatabase
 
 GREEN = (40, 90, 40)
@@ -60,6 +60,56 @@ def test_classify_tooltip() -> None:
     assert classify_tooltip("npc porte", names) == "other"
     # OCR dropped the resource name but still read the harvest button -> harvestable
     assert classify_tooltip("faucher", names) == "available"
+
+
+def test_classify_tooltip_fuzzy_harvest_token() -> None:
+    # Live calibration #3 (Incarnam 154010372, cell 43) OCR-read "Faucher" as
+    # "Foucher": a long word one edit from the token is still the harvest button.
+    names = {"ble", "orge"}
+    assert classify_tooltip("foucher", names) == "available"
+    assert classify_tooltip("fucher", names) == "available"  # 6 letters, one insertion
+    assert classify_tooltip("5 a 'ii i ; ne 88 foucher mr", names) == "available"
+    # normalize_name keeps punctuation, so the fallback extracts alphabetic runs
+    assert classify_tooltip("| foucher |", names) == "available"
+
+
+def test_classify_tooltip_strict_matching_unchanged() -> None:
+    # Names stay strict whole-word matches; the strict token path is untouched.
+    names = {"ble", "ortie"}
+    assert classify_tooltip("faucher", names) == "available"
+    assert classify_tooltip(normalize_name("Blé"), names) == "available"
+    assert classify_tooltip(normalize_name("Ortie"), names) == "available"
+
+
+def test_classify_tooltip_no_false_positives() -> None:
+    # The fallback only fires on long words near the token.
+    names = {"ble", "orge"}
+    assert classify_tooltip("aus 3 lr", names) == "other"
+    assert classify_tooltip("garbled", names) == "other"  # 7 letters, far from token
+    # Long words exactly 2 edits from the token are never fuzzed (pinned against
+    # a Levenshtein DP reference; "garbled" alone is too far to catch a distance-2 slip).
+    for word in ("focher", "xoucher", "foucherx", "fuchrer"):
+        assert classify_tooltip(word, names) == "other"
+    assert classify_tooltip("epuise", names) == "depleted"  # depleted branch, not fallback
+    assert classify_tooltip("", names) == "other"
+
+
+def test_classify_tooltip_depleted_wins_over_fuzzy() -> None:
+    # Depleted precedence survives the fuzzy fallback.
+    assert classify_tooltip("epuise foucher", {"ble"}) == "depleted"
+
+
+def test_classify_tooltip_short_words_never_fuzzed() -> None:
+    # The length gate keeps short OCR fragments out of the fallback.
+    assert classify_tooltip("fuche", {"ble"}) == "other"
+
+
+def test_classify_tooltip_live_read_normalized() -> None:
+    # Case/accents normalise before matching (the exact live read).
+    names = {"ble"}
+    raw = "5 A 'ii i ; Ne 88 Foucher MR"
+    assert normalize_name(raw) == "5 a 'ii i ; ne 88 foucher mr"
+    assert classify_tooltip(normalize_name(raw), names) == "available"
 
 
 def _empty_db(tmp_path):
