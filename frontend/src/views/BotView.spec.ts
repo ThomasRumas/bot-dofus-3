@@ -352,6 +352,39 @@ describe('BotView', () => {
     expect(wrapper.find('[data-testid="stop-button"]').exists()).toBe(false)
   })
 
+  it('re-enables Start after a terminal stop and launches a fresh run', async () => {
+    generateMock.mockResolvedValue(route)
+    // The run starts idle (beforeEach default); the launch below flips it to running.
+    startMock.mockResolvedValue(runInfo({ state: 'running', map_x: 2, map_y: 3 }))
+    stopMock.mockResolvedValue(
+      runInfo({
+        state: 'stopped',
+        map_x: 2,
+        map_y: 3,
+        result: { available: 10, harvested: 4, rounds: 1 },
+      }),
+    )
+    const { wrapper, store } = await mountView()
+    await readyToGenerate(store)
+    await wrapper.get('[data-testid="generate-button"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="start-button"]').exists()).toBe(true))
+
+    await wrapper.get('[data-testid="start-button"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="stop-button"]').exists()).toBe(true))
+    // Start is disabled while the run is active.
+    expect(wrapper.get('[data-testid="start-button"]').attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[data-testid="stop-button"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.get('[data-testid="run-state"]').text()).toBe('stopped'))
+    expect(wrapper.find('[data-testid="stop-button"]').exists()).toBe(false)
+    // Terminal stop: the path survives, Start is enabled again and relaunches a run.
+    const startButton = wrapper.get('[data-testid="start-button"]')
+    expect(startButton.attributes('disabled')).toBeUndefined()
+    await startButton.trigger('click')
+    await vi.waitFor(() => expect(startMock).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="stop-button"]').exists()).toBe(true))
+  })
+
   it('toasts the detail when a stop hits 409 (no active run)', async () => {
     runMock.mockResolvedValue(runInfo({ state: 'running', map_x: 2, map_y: 3 }))
     stopMock.mockRejectedValue(new Error('409: {"detail":"no harvest run is active"}'))

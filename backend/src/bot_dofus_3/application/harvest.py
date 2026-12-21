@@ -72,7 +72,9 @@ class HarvestRunner:
         rng: random.Random = _DEFAULT_RNG,
         logger: LoggerLike | None = None,
         grid: DofusGridMapper | None = None,
-        combat_detect: Callable[[Image.Image], bool],
+        # None (default) disables detection: the detector false-positived and wedged the
+        # stop loop (user 2026-12-21); the seam stays for the re-wire.
+        combat_detect: Callable[[Image.Image], bool] | None = None,
         combat_wait: Callable[[], None] | None = None,
         # Debug-only: crops the hovered tooltip box in _save_debug; None saves the full frame.
         tooltip_box: Callable[..., tuple[int, int, int, int] | None] | None = None,
@@ -131,7 +133,12 @@ class HarvestRunner:
         return normalized, image
 
     def _pause_on_combat(self, image: Image.Image) -> bool:
-        """Pause and wait for the user when a fight (red/blue cells) is on screen."""
+        """Pause and wait for the user when a fight (red/blue cells) is on screen.
+
+        No detector wired (the default) -> never pauses.
+        """
+        if self._combat_detect is None:
+            return False
         if not self._combat_detect(image):
             return False
         self._log("Combat detected; pausing")
@@ -298,7 +305,8 @@ class HarvestRunner:
         cell id into a window pixel, so targets come from the database, not from
         screen scanning: no Y press, no halo
         detection. ``sweep_resource`` hovers, OCRs and clicks each cell (pausing
-        on combat), and a cell visited in one sweep is never revisited.
+        on combat only when a detector is wired), and a cell visited in one sweep
+        is never revisited.
 
         Returns ``{"available": <n>, "harvested": <n>, "rounds": <n>}`` where
         ``rounds`` counts the resources swept.

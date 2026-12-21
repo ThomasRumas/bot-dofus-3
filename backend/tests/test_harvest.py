@@ -275,6 +275,29 @@ def test_run_pauses_on_combat_then_resumes(tmp_path) -> None:
     assert waits == [1]  # paused once on combat, then continued
 
 
+def test_runner_without_combat_detector_never_pauses(tmp_path) -> None:
+    # Detection is disabled by default (buggy detector, user 2026-12-21): a runner built
+    # without combat_detect never pauses — the per-cell loop breaks on the first capture
+    # even on a frame a buggy always-true detector would have matched, so the run reaches
+    # its stop checkpoints and completes instead of wedging in "stopping".
+    db = ResourceDatabase(_two_resource_db(tmp_path))
+    grid = DofusGridMapper(ViewportConfig(1920, 1080))
+    client = FakeClient()
+    runner = HarvestRunner(
+        client=client,
+        capture=lambda: Image.new("RGB", (10, 10), GREEN),
+        db=db,
+        config=_config(),
+        ocr=lambda image, lang, near=None: "ble faucher",  # always available
+        sleep=lambda _s: None,
+        grid=grid,
+        # No combat_detect: detection disabled (bootstrap unwired it).
+    )
+    result = runner.run()
+    assert result == {"available": 2, "harvested": 2, "rounds": 2}
+    assert len(client.clicked) == 2
+
+
 def test_run_stops_at_checkpoint_after_partial_sweep(tmp_path) -> None:
     # should_stop is observed at every checkpoint: the cell loop breaks after the
     # first harvest and the run never reaches the map's second resource.

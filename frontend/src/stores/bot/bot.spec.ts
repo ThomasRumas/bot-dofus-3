@@ -305,6 +305,40 @@ describe('bot store', () => {
     expect(store.run?.state).toBe('stopped')
   })
 
+  it('stop resolving a terminal snapshot stops polling and allows a fresh start', async () => {
+    startMock.mockResolvedValue(runInfo({ state: 'running', map_x: 2, map_y: 3 }))
+    const store = useBotStore()
+    store.path = [step]
+    store.selected = [5]
+    await store.startPath()
+    expect(store.run?.state).toBe('running')
+
+    // The stop lands directly in a terminal state: the worker reached its checkpoint.
+    stopMock.mockResolvedValue(
+      runInfo({
+        state: 'stopped',
+        map_x: 2,
+        map_y: 3,
+        result: { available: 10, harvested: 4, rounds: 1 },
+      }),
+    )
+    await store.stop()
+
+    expect(store.run?.state).toBe('stopped')
+    expect(isRunActive(store.run)).toBe(false)
+    const pollsAfterStop = runMock.mock.calls.length
+    await vi.advanceTimersByTimeAsync(BOT_POLL_MS * 3)
+    expect(runMock.mock.calls.length).toBe(pollsAfterStop) // terminal stop: no polling
+
+    // The cycle restarts: a fresh launch posts again and arms polling anew.
+    runMock.mockResolvedValue(runInfo({ state: 'running', map_x: 2, map_y: 3 }))
+    await store.startPath()
+    expect(startMock).toHaveBeenCalledTimes(2)
+    expect(store.run?.state).toBe('running')
+    await vi.advanceTimersByTimeAsync(BOT_POLL_MS)
+    expect(runMock).toHaveBeenCalledTimes(1) // polling re-armed by the fresh launch
+  })
+
   it('clears the poll interval through stopPolling for view unmount', async () => {
     runMock.mockResolvedValue(runInfo({ state: 'running' }))
     const store = useBotStore()
