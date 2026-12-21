@@ -152,6 +152,31 @@ def test_dashboard_and_review_api(tmp_path: Path) -> None:
     assert _mapping(db, 100)["item_id"] == 500
 
 
+def test_review_cells_endpoint_works_without_cell_overrides_table(tmp_path: Path) -> None:
+    # 012: the real DB ships without cell_overrides until the first write, and the
+    # cells read used to 500 on it. The endpoint must answer 200 with the grid
+    # anyway (no overrides = nothing verified), and a GET must not create the table:
+    # the write path stays its only creator.
+    db = tmp_path / "db.sqlite"
+    dofus = make_db(db)
+    with sqlite3.connect(db) as conn:
+        conn.execute("DROP TABLE cell_overrides")
+    cfg = make_config(tmp_path, db, dofus)
+    client = TestClient(build_studio_app(cfg))
+
+    r = client.get("/api/review/maps/10/cells")
+    assert r.status_code == 200
+    payload = r.json()
+    assert [c["cell_id"] for c in payload["cells"]] == [1, 9]  # interaction + farm
+    assert payload["farm_cells"] == [9]
+    assert all(c["verified"] is False and c["item_id"] is None for c in payload["cells"])
+    with sqlite3.connect(db) as conn:
+        still_missing = conn.execute(
+            "SELECT name FROM sqlite_master WHERE name = 'cell_overrides'"
+        ).fetchall()
+    assert still_missing == []
+
+
 # ----------------------------------------------------------------- viewer
 
 

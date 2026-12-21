@@ -4,8 +4,8 @@ raw SQL had, every query expressed through the declarative models.
 Reads that must tolerate a missing (or legacy, partial) table catch
 ``sqlalchemy.exc.OperationalError`` — the same ``None``/``[]`` fallback the old
 call sites got from ``sqlite3.OperationalError`` (it also covers a missing
-column, e.g. a pre-``source`` mapping table); reads that used to propagate a
-missing-table error do so unchanged.
+column, e.g. a pre-``source`` mapping table). Since 012 every optional-table
+read tolerates: a missing table reads as "no data", never as an error.
 """
 
 from __future__ import annotations
@@ -494,12 +494,20 @@ class CellOverrideRepository:
         return cast(int, row[0]) if row is not None else None
 
     def rows_for_map(self, map_id: int) -> list[tuple[int, int]]:
-        """(cell_id, item_id) per confirmed cell — propagates a missing-table error."""
-        rows = self._session.execute(
-            select(CellOverride.cell_id, CellOverride.item_id).where(
-                CellOverride.map_id == map_id
+        """(cell_id, item_id) per confirmed cell — [] when the table is missing.
+
+        The real DB ships without ``cell_overrides`` until the first write; a missing
+        table means no overrides exist, so the review grid answers like an empty set
+        instead of failing (012 supersedes the old propagate-a-missing-table decision).
+        """
+        try:
+            rows = self._session.execute(
+                select(CellOverride.cell_id, CellOverride.item_id).where(
+                    CellOverride.map_id == map_id
+                )
             )
-        )
+        except OperationalError:
+            return []
         # cast: the old code did the same unguarded int() — a NULL item_id still raises
         return [(int(cell), cast(int, item)) for cell, item in rows]
 

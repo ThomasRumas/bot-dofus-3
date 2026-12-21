@@ -2,8 +2,8 @@
 
 Covers the bot-owned table models (fresh-DB schema, the legacy ``source`` ALTER
 path, AUTOINCREMENT history), every repository's read/write semantics, the
-tolerant-vs-propagating read split for optional tables, and one golden pipeline
-run pinning the exact rows the raw-SQL implementation used to write.
+tolerant reads for optional tables (all of them, since 012), and one golden
+pipeline run pinning the exact rows the raw-SQL implementation used to write.
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from sqlalchemy.exc import OperationalError
 
 from bot_dofus_3.infrastructure.db import session_scope
 from bot_dofus_3.infrastructure.gfx_resolution import (
@@ -297,13 +296,15 @@ def test_optional_tables_read_empty(tmp_path: Path) -> None:
         assert CandidateRepository(session).ranked_for(1) == []
 
 
-def test_review_cell_read_propagates_a_missing_table(tmp_path: Path) -> None:
-    # EC-2: map_cells-style reads used to raise; they still do (as SQLAlchemy errors).
+def test_review_cell_read_tolerates_a_missing_table(tmp_path: Path) -> None:
+    # 012 supersedes 007's EC-2 for this read path: the real DB has no cell_overrides
+    # until the first write, so a missing table reads as "no overrides" — [] — exactly
+    # like the tolerant get()/all_rows() above, instead of raising.
     path = tmp_path / "raw.sqlite"
     with sqlite3.connect(path) as conn:
         conn.execute("CREATE TABLE maps (map_id INTEGER PRIMARY KEY)")
-    with pytest.raises(OperationalError), session_scope(path) as session:
-        CellOverrideRepository(session).rows_for_map(1)
+    with session_scope(path) as session:
+        assert CellOverrideRepository(session).rows_for_map(1) == []
 
 
 def test_mapping_reads_work_on_a_legacy_partial_table(tmp_path: Path) -> None:
