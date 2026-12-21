@@ -4,7 +4,7 @@ Screenshots the discovered Dofus window's client area. The returned image's
 origin ``(0, 0)`` is the window's top-left corner, so pixel coordinates are
 window-relative — the same coordinate space :class:`DofusClient` ``click`` and
 ``hover`` use. Pure IO wrapper around ``pyautogui.screenshot``; all window
-discovery lives in :mod:`bot_dofus_3.services.window`.
+discovery lives in :mod:`bot_dofus_3.infrastructure.window`.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from __future__ import annotations
 import pyautogui
 from PIL import Image
 
-from bot_dofus_3.services.window import find_dofus_window
+from bot_dofus_3.infrastructure.window import find_dofus_window
 
 __all__ = ["capture_window"]
 

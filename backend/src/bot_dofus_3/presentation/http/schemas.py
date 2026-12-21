@@ -1,0 +1,166 @@
+"""Boundary schemas: one Pydantic model per HTTP payload.
+
+Request and response models live here and nowhere else — they never double as
+domain/application models. Routes map use-case results into them explicitly
+(``model_validate``); field order and optionality mirror the JSON the studio
+frontend consumes.
+"""
+
+from __future__ import annotations
+
+from pydantic import BaseModel
+
+__all__ = [
+    "AssociateResult",
+    "CellAssociateRequest",
+    "CellView",
+    "DashboardRow",
+    "GfxPair",
+    "HarvestPosition",
+    "MapAt",
+    "MapCells",
+    "MappingRow",
+    "Region",
+    "ResourceMap",
+    "ReviewResource",
+    "ViewerResource",
+    "WorldView",
+]
+
+
+class CellAssociateRequest(BaseModel):
+    """Confirm the resource of one cell's interactive gfx."""
+
+    item_id: int
+    notes: str = ""
+
+
+class GfxPair(BaseModel):
+    """One gfx association of a dashboard resource."""
+
+    gfx_id: int
+    status: str
+    confidence: float
+
+
+class DashboardRow(BaseModel):
+    """One harvest resource with its gfx pairs, best confidence first."""
+
+    item_id: int
+    name_fr: str
+    name_en: str
+    level: int | None
+    job: str | None
+    icon: int | None
+    total: int | None
+    pairs: list[GfxPair]
+
+
+class ReviewResource(BaseModel):
+    """One harvest resource of the Dofus Maps list, enriched with the English name."""
+
+    item_id: int
+    name_fr: str
+    name_en: str
+    level: int | None
+    job: str | None
+    icon: int | None
+    total: int | None
+
+
+class WorldView(BaseModel):
+    """A visible world with the geometry + tile-grid metadata of the tile projection."""
+
+    id: int
+    name: str
+    originX: int
+    originY: int
+    #: Upstream dofus-maps geometry is float32-derived (e.g. 69.5, 49.70000076293945);
+    #: the union keeps the input type so payloads serialize exactly as the cache holds them.
+    cellW: int | float
+    cellH: int | float
+    width: int | None
+    height: int | None
+    maxZoom: int
+    tileSize: int
+
+
+class HarvestPosition(BaseModel):
+    """One harvest position of a world."""
+
+    x: int
+    y: int
+    itemId: int
+    count: int
+
+
+class MapAt(BaseModel):
+    """The map sitting at a world coordinate (marker-click jump target)."""
+
+    map_id: int
+    world_map: int
+    pos_x: int
+    pos_y: int
+
+
+class ViewerResource(BaseModel):
+    """A harvest resource of the viewer's resource picker."""
+
+    item_id: int
+    name: str
+    level: int | None
+    job: str | None
+    icon: int | None
+
+
+class Region(BaseModel):
+    """A world region a map can be filtered by."""
+
+    area_id: int
+    name: str
+
+
+class ResourceMap(BaseModel):
+    """One map that can hold a resource (client sub-area chain)."""
+
+    map_id: int
+    world_map: int
+    pos_x: int
+    pos_y: int
+    sub_area: str | None
+    region: str | None
+    area_id: int | None
+
+
+class CellView(BaseModel):
+    """One isometric cell of the review grid: expected resource + verification state."""
+
+    cell_id: int
+    gfx_ids: list[int]
+    item_id: int | None
+    verified: bool
+    farm: bool
+
+
+class MapCells(BaseModel):
+    """The review grid of one map."""
+
+    cells: list[CellView]
+    farm_cells: list[int]
+
+
+class MappingRow(BaseModel):
+    """The resolved mapping of one gfx before/after a manual decision."""
+
+    item_id: int | None
+    status: str
+    confidence: float
+    source: str
+
+
+class AssociateResult(BaseModel):
+    """What a cell confirmation changed: previous mapping, new mapping, superseded guesses."""
+
+    old: MappingRow | None
+    new: MappingRow | None
+    superseded: list[int]

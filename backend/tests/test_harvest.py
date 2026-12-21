@@ -7,9 +7,10 @@ from typing import Any
 
 from PIL import Image
 
-from bot_dofus_3.services.grid import DofusGridMapper, ViewportConfig
-from bot_dofus_3.services.harvest import HarvestConfig, HarvestRunner, classify_tooltip
-from bot_dofus_3.services.map_resources import ResourceDatabase
+from bot_dofus_3.application.harvest import HarvestConfig, HarvestRunner
+from bot_dofus_3.domain.grid import DofusGridMapper, ViewportConfig
+from bot_dofus_3.domain.tooltip import classify_tooltip
+from bot_dofus_3.infrastructure.map_resources import ResourceDatabase
 
 GREEN = (40, 90, 40)
 
@@ -90,6 +91,7 @@ def test_run_sweeps_every_map_resource(tmp_path) -> None:
         ocr=lambda image, lang, near=None: "ble faucher" if near == p10 else "ble epuise",
         sleep=lambda _s: None,
         grid=grid,
+        combat_detect=lambda image: False,
     )
     result = runner.run()
     assert result == {"available": 1, "harvested": 1, "rounds": 2}
@@ -111,6 +113,7 @@ def test_run_never_presses_y(tmp_path) -> None:
         ocr=lambda image, lang, near=None: "ble faucher",  # always available
         sleep=lambda _s: None,
         grid=grid,
+        combat_detect=lambda image: False,
     )
     result = runner.run()
     assert result == {"available": 2, "harvested": 2, "rounds": 2}
@@ -132,6 +135,7 @@ def test_run_respects_max_rounds(tmp_path) -> None:
         ocr=lambda image, lang, near=None: "ble faucher",  # always available
         sleep=lambda _s: None,
         grid=grid,
+        combat_detect=lambda image: False,
     )
     result = runner.run()
     assert result == {"available": 1, "harvested": 1, "rounds": 1}
@@ -150,6 +154,8 @@ def test_run_with_no_resources_does_nothing(tmp_path) -> None:
         config=_config(),
         sleep=lambda _s: None,
         grid=grid,
+        ocr=lambda image, lang, near=None: "",
+        combat_detect=lambda image: False,
     )
     result = runner.run()
     assert result == {"available": 0, "harvested": 0, "rounds": 0}
@@ -212,6 +218,8 @@ def test_discovery_records_unknown_cell_resource(tmp_path) -> None:
         db=db,
         config=_config(),
         grid=grid,
+        ocr=lambda image, lang, near=None: "",
+        combat_detect=lambda image: False,
     )
     runner._record_discovery(int(cx), int(cy), "ble faucher")
     assert db._cell_override(10, 42) == (303, True)
@@ -228,6 +236,8 @@ def test_discovery_trusts_known_gfx_mapping(tmp_path) -> None:
         db=db,
         config=_config(),
         grid=grid,
+        ocr=lambda image, lang, near=None: "",
+        combat_detect=lambda image: False,
     )
     runner._record_discovery(int(cx), int(cy), "or fquenetie")
     assert db.cell_resource(10, 42) == 289  # gfx mapping wins over the noisy OCR
@@ -268,6 +278,8 @@ def test_target_cells_include_weak_when_requested(tmp_path) -> None:
         db=db,
         config=_config(),
         grid=grid,
+        ocr=lambda image, lang, near=None: "",
+        combat_detect=lambda image: False,
     )
     assert runner._target_cells(289) == [20]  # strict: EXCEPTION cell excluded
     assert runner._target_cells(289, include_weak=True) == [10, 20]  # listed, first first
@@ -297,6 +309,7 @@ def test_sweep_skips_garbled_tooltip(tmp_path) -> None:
         ocr=ocr,
         sleep=lambda _s: None,
         grid=grid,
+        combat_detect=lambda image: False,
     )
     result = runner.sweep_resource(289)
     assert result == {"available": 0, "harvested": 0}  # garbled + depleted -> both skipped
@@ -326,6 +339,7 @@ def test_sweep_harvests_available_target_cells(tmp_path) -> None:
         ocr=ocr,
         sleep=lambda _s: None,
         grid=grid,
+        combat_detect=lambda image: False,
     )
     result = runner.sweep_resource(289)
     assert result == {"available": 1, "harvested": 1}
@@ -344,6 +358,8 @@ def test_discovery_skips_verified_cell(tmp_path) -> None:
         db=db,
         config=_config(),
         grid=grid,
+        ocr=lambda image, lang, near=None: "",
+        combat_detect=lambda image: False,
     )
     runner._record_discovery(int(cx), int(cy), "ble faucher")
     assert db.cell_resource(10, 42) == 289  # unchanged, skipped
@@ -363,6 +379,7 @@ def test_sweep_does_not_revisit_visited_cells(tmp_path) -> None:
         ocr=lambda image, lang, near=None: "ble epuise",  # nothing available
         sleep=lambda _s: None,
         grid=grid,
+        combat_detect=lambda image: False,
     )
     first = runner.sweep_resource(289)
     second = runner.sweep_resource(289)

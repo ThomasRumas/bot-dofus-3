@@ -6,7 +6,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from bot_dofus_3.services.gfx_resolution import (
+from bot_dofus_3.infrastructure.gfx_resolution import (
     AMBIGUOUS,
     CANDIDATE,
     CONFIRMED,

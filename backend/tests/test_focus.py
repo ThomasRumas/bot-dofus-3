@@ -14,8 +14,8 @@ from unittest.mock import patch
 
 import pytest
 
-from bot_dofus_3.services import focus as focus_module
-from bot_dofus_3.services.focus import (
+from bot_dofus_3.infrastructure import focus as focus_module
+from bot_dofus_3.infrastructure.focus import (
     AppleScriptFocusService,
     FocusService,
     get_focus_service,

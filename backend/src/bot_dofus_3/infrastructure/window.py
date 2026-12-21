@@ -1,8 +1,8 @@
-"""Feature 007: Dofus window discovery + coordinate conversion.
+"""Feature 007: Dofus window discovery.
 
-Locate the Dofus client window and convert window-relative pixel coordinates to
-absolute screen coordinates. This module is deliberately free of any pyautogui IO
-and window focus/move (feature 008); it only discovers the window and maps points.
+Locate the Dofus client window. This module is deliberately free of any pyautogui IO
+and window focus/move (feature 008); it only discovers the window. The ``Window``
+value object itself lives in :mod:`bot_dofus_3.domain.window`.
 
 On this macOS environment ``pygetwindow`` exposes only ``getAllTitles()`` (a list of
 title strings) and ``getWindowGeometry(title)`` -> ``(x, y, width, height)``; it does
@@ -11,42 +11,18 @@ NOT expose ``getWindowsWithTitle``. We rely on exactly those two functions.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 import pygetwindow as gw
+
+from bot_dofus_3.domain.window import Window
 
 __all__ = [
     "DofusWindowNotFound",
-    "Window",
     "find_dofus_window",
 ]
 
 
 class DofusWindowNotFound(Exception):
     """Raised when no window title matches the requested search substring."""
-
-
-@dataclass
-class Window:
-    """A discovered window and its absolute screen geometry.
-
-    ``left`` / ``top`` are the absolute screen position of the window's top-left
-    corner; ``width`` / ``height`` are its size. Coordinates are stored as ints.
-    """
-
-    title: str
-    left: int
-    top: int
-    width: int
-    height: int
-
-    def to_screen(self, x: float, y: float) -> tuple[int, int]:
-        """Convert a window-relative point to absolute screen coordinates.
-
-        The window-relative origin is the window's top-left corner, so the absolute
-        point is ``(left + x, top + y)``. Values are coerced to ``int``.
-        """
-        return (int(self.left) + int(x), int(self.top) + int(y))
 
 
 def find_dofus_window(

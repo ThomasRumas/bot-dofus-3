@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from bot_dofus_3.services.movement import (
+from bot_dofus_3.domain.movement import (
     DEFAULT_BINDINGS,
     Direction,
     Map,

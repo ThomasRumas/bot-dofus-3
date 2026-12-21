@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from bot_dofus_3.services.logger import Logger
+from bot_dofus_3.infrastructure.logger import Logger
 
 _TIMESTAMPED = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} ")
 

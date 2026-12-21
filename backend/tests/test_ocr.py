@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from PIL import Image, ImageDraw, ImageFont
 
-from bot_dofus_3.services.ocr import (
+from bot_dofus_3.domain.tooltip import is_depleted, normalize_name
+from bot_dofus_3.infrastructure.ocr import (
     find_tooltip_box,
-    is_depleted,
-    normalize_name,
     ocr_tooltip,
 )
 

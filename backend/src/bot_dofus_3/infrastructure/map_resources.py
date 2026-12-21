@@ -30,7 +30,8 @@ import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
-from bot_dofus_3.services.ocr import normalize_name
+from bot_dofus_3.domain.resources import ResourceCell, ResourceSummary
+from bot_dofus_3.domain.tooltip import normalize_name
 
 __all__ = [
     "ResourceCell",
@@ -39,15 +40,6 @@ __all__ = [
     "ResourceSummary",
     "apply_gfx_overrides",
 ]
-
-
-@dataclass(frozen=True)
-class ResourceCell:
-    """One interactive element on a map: which map, which cell, which graphic."""
-
-    map_id: int
-    cell_id: int
-    gfx_id: int | None
 
 
 @dataclass(frozen=True)
@@ -61,17 +53,6 @@ class ResourceInfo:
     verified: bool = False  # hand/runtime-labelled, not guessed by the resolver
     status: str = ""  # CONFIRMED / PROBABLE / AMBIGUOUS / EXCEPTION / CANDIDATE / UNKNOWN
     confidence: float = 0.0
-
-
-@dataclass(frozen=True)
-class ResourceSummary:
-    """One resource on a map: what it is and which cells hold it."""
-
-    item_id: int
-    name_en: str | None
-    name_fr: str | None
-    cells: tuple[int, ...]
-    verified: bool = False
 
 
 def apply_gfx_overrides(db_path: str | Path, csv_path: str | Path) -> int:

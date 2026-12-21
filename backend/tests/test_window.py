@@ -6,8 +6,9 @@ from unittest.mock import patch
 
 import pytest
 
-from bot_dofus_3.services import window
-from bot_dofus_3.services.window import DofusWindowNotFound, Window, find_dofus_window
+from bot_dofus_3.domain.window import Window
+from bot_dofus_3.infrastructure import window
+from bot_dofus_3.infrastructure.window import DofusWindowNotFound, find_dofus_window
 
 
 def test_to_screen_adds_window_origin():

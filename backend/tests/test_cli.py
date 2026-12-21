@@ -12,11 +12,12 @@ import random
 from collections.abc import Callable
 from unittest.mock import MagicMock, call, patch
 
-from bot_dofus_3 import cli
-from bot_dofus_3.services import client as client_module
-from bot_dofus_3.services.client import DofusClient
-from bot_dofus_3.services.movement import Direction
-from bot_dofus_3.services.window import Window
+from bot_dofus_3 import bootstrap, cli
+from bot_dofus_3.application import smoke
+from bot_dofus_3.domain.movement import Direction
+from bot_dofus_3.domain.window import Window
+from bot_dofus_3.infrastructure import client as client_module
+from bot_dofus_3.infrastructure.client import DofusClient
 
 WINDOW = Window("Dofus - Release", left=100, top=50, width=640, height=480)
 
@@ -41,11 +42,11 @@ def make_runner(
     sleep: Callable[[float], None] | None = None,
     rng: random.Random | None = None,
     directions: list[Direction] | None = None,
-) -> cli.TestRunner:
+) -> smoke.TestRunner:
     """Build a TestRunner over the real DofusClient with IO stubbed at pyautogui."""
     with patch.object(client_module, "pyautogui"):
         dclient = DofusClient(window_finder=client_finder(window))
-    return cli.TestRunner(
+    return smoke.TestRunner(
         client=dclient,
         window_finder=runner_finder(window),
         sleep=sleep if sleep is not None else (lambda _d: None),
@@ -70,7 +71,7 @@ def test_run_clicks_random_points_inside_window():
     # AC-2: RANDOM_CLICKS clicks, each window-relative point inside the bounds.
     with patch.object(client_module, "pyautogui") as pyautogui:
         make_runner().run()
-    assert pyautogui.mouseDown.call_count == cli.RANDOM_CLICKS
+    assert pyautogui.mouseDown.call_count == smoke.RANDOM_CLICKS
     for screen_call in pyautogui.mouseDown.call_args_list:
         screen_x, screen_y = screen_call.args
         rel_x, rel_y = screen_x - WINDOW.left, screen_y - WINDOW.top
@@ -83,15 +84,15 @@ def test_run_sleeps_after_every_action_with_timeout():
     sleeps: list[float] = []
     with patch.object(client_module, "pyautogui"):
         make_runner(sleep=sleeps.append).run()
-    assert len(sleeps) == len(list(Direction)) + cli.RANDOM_CLICKS
-    assert all(duration == cli.TIMEOUT for duration in sleeps)
+    assert len(sleeps) == len(list(Direction)) + smoke.RANDOM_CLICKS
+    assert all(duration == smoke.TIMEOUT for duration in sleeps)
 
 
 def test_run_returns_move_click_summary():
     # AC-4: run() returns {"moves": <n>, "clicks": <RANDOM_CLICKS>}.
     with patch.object(client_module, "pyautogui"):
         result = make_runner().run()
-    assert result == {"moves": len(list(Direction)), "clicks": cli.RANDOM_CLICKS}
+    assert result == {"moves": len(list(Direction)), "clicks": smoke.RANDOM_CLICKS}
 
 
 def test_main_wires_logger_client_and_runner():
@@ -99,11 +100,11 @@ def test_main_wires_logger_client_and_runner():
     # config, then constructs and runs the FarmRunner. Focus happens before the run.
     order: list[str] = []
     with (
-        patch.object(cli, "Logger") as logger_cls,
-        patch.object(cli, "DofusClient") as client_cls,
-        patch.object(cli, "load_farm_config") as load_config,
-        patch.object(cli, "FarmRunner") as runner_cls,
-        patch.object(cli, "get_focus_service") as focus_factory,
+        patch.object(bootstrap, "Logger") as logger_cls,
+        patch.object(bootstrap, "DofusClient") as client_cls,
+        patch.object(bootstrap, "load_farm_config") as load_config,
+        patch.object(bootstrap, "FarmRunner") as runner_cls,
+        patch.object(bootstrap, "get_focus_service") as focus_factory,
     ):
         logger_cls.return_value = MagicMock()
         client_cls.return_value = MagicMock()
@@ -141,7 +142,7 @@ def test_run_custom_directions_moves_only_those():
         result = make_runner(directions=[Direction.NORTH]).run()
     assert pyautogui.hotkey.call_count == 1
     assert pyautogui.hotkey.call_args == call("Alt", "Up")
-    assert result == {"moves": 1, "clicks": cli.RANDOM_CLICKS}
+    assert result == {"moves": 1, "clicks": smoke.RANDOM_CLICKS}
 
 
 def test_run_zero_area_window_clicks_only_corner():
@@ -159,8 +160,8 @@ def test_run_sleep_never_uses_real_time_sleep():
     sleeps: list[float] = []
     with (
         patch.object(client_module, "pyautogui"),
-        patch.object(cli.time, "sleep") as real_sleep,
+        patch.object(smoke.time, "sleep") as real_sleep,
     ):
         make_runner(sleep=sleeps.append).run()
     real_sleep.assert_not_called()
-    assert len(sleeps) == len(list(Direction)) + cli.RANDOM_CLICKS
+    assert len(sleeps) == len(list(Direction)) + smoke.RANDOM_CLICKS

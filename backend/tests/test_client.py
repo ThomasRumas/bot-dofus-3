@@ -7,10 +7,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from bot_dofus_3.services import client
-from bot_dofus_3.services.client import DofusClient
-from bot_dofus_3.services.movement import Direction, Map
-from bot_dofus_3.services.window import DofusWindowNotFound, Window
+from bot_dofus_3.domain.movement import Direction, Map
+from bot_dofus_3.domain.window import Window
+from bot_dofus_3.infrastructure import client
+from bot_dofus_3.infrastructure.client import DofusClient
+from bot_dofus_3.infrastructure.window import DofusWindowNotFound
 
 
 def fake_finder(

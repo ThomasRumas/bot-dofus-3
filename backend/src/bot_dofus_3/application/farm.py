@@ -12,23 +12,11 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
 
-from bot_dofus_3.services.movement import Direction
+from bot_dofus_3.application.ports import LoggerLike, MoveClient
+from bot_dofus_3.domain.movement import Direction
 
 __all__ = ["FarmConfig", "FarmMap", "FarmRunner", "FarmStep", "load_farm_config"]
-
-
-class MoveClient(Protocol):
-    """Structural type: a client able to move the actor in a direction."""
-
-    def move(self, direction: Direction) -> None: ...
-
-
-class LoggerLike(Protocol):
-    """Structural type: an object exposing a ``log(message) -> str`` method."""
-
-    def log(self, message: str) -> str: ...
 
 
 @dataclass

@@ -19,7 +19,7 @@ import json
 import sys
 from pathlib import Path
 
-from bot_dofus_3.services.gfx_resolution import (
+from bot_dofus_3.infrastructure.gfx_resolution import (
     aggregate_candidates,
     build_observations,
     drop_legacy_tables,

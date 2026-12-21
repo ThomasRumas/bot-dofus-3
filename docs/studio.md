@@ -1,7 +1,7 @@
 # GFX Mapping Administration Studio
 
 A local web tool for **human-assisted** identification of Dofus `GFX_ID → RESOURCE_ID`
-associations. It reuses the existing resolution pipeline (`services/gfx_resolution.py`) —
+associations. It reuses the existing resolution pipeline (`infrastructure/gfx_resolution.py`) —
 it does not duplicate the mapping system — and adds a manual-validation layer on top:
 administrator decisions become first-class evidence that the pipeline incorporates on
 every rebuild. The studio is three screens: dashboard, review and map viewer.
@@ -33,7 +33,7 @@ history, syncs `gfx_overrides`, then rebuilds the observations and re-scores eve
 
 ## Confidence tiers
 
-`studio/confidence.py` is the single source of truth for gfx → resource confidence.
+`infrastructure/confidence.py` is the single source of truth for gfx → resource confidence.
 Evidence is ranked in descending tier order and combined with fixed weights:
 
 | Tier | Evidence | Weight |

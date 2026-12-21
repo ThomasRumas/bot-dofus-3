@@ -7,7 +7,7 @@ import sqlite3
 from collections import Counter
 from pathlib import Path
 
-from bot_dofus_3.services.gfx_mapping import _jaccard, correlate, load_dofus_maps
+from bot_dofus_3.infrastructure.gfx_mapping import _jaccard, correlate, load_dofus_maps
 
 
 def make_db(path: Path) -> None:
@@ -55,7 +55,7 @@ def test_load_dofus_maps_parses_exact_rows(tmp_path: Path) -> None:
 
 def test_correlate_ranks_best_resource(tmp_path: Path) -> None:
     make_db(tmp_path / "db.sqlite")
-    from bot_dofus_3.services.gfx_mapping import _expected, _observed
+    from bot_dofus_3.infrastructure.gfx_mapping import _expected, _observed
 
     observed = _observed(tmp_path / "db.sqlite")
     expected = _expected(tmp_path / "db.sqlite")

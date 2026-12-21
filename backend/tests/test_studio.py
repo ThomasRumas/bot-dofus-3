@@ -8,9 +8,9 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from bot_dofus_3.studio import confidence, mapping
-from bot_dofus_3.studio.app import create_app
-from bot_dofus_3.studio.config import StudioConfig
+from bot_dofus_3.bootstrap import StudioConfig, build_studio_app
+from bot_dofus_3.infrastructure import confidence
+from bot_dofus_3.infrastructure.studio_store import SqliteStudioStore
 
 SCHEMA = """
 CREATE TABLE map_information (id INTEGER PRIMARY KEY, world_map INTEGER, pos_x INTEGER, pos_y INTEGER, sub_area_id INTEGER);
@@ -87,6 +87,12 @@ def _mapping(db: Path, gfx: int) -> dict:
     return dict(zip(("item_id", "status", "confidence"), row, strict=True)) if row else {}
 
 
+def _store(cfg: StudioConfig) -> SqliteStudioStore:
+    return SqliteStudioStore(
+        db_path=cfg.db_path, maps_path=cfg.maps_path, resources_path=cfg.dofus_resources
+    )
+
+
 # ----------------------------------------------------------------- confidence tiers
 
 
@@ -94,7 +100,7 @@ def test_confirmed_from_runtime_cells_beats_hungarian(tmp_path: Path) -> None:
     db = tmp_path / "db.sqlite"
     dofus = make_db(db)
     cfg = make_config(tmp_path, db, dofus)
-    mapping.validate(db, cfg, 100, 500)  # human + runtime evidence
+    _store(cfg).validate_association(100, 500)  # human + runtime evidence
     r = _mapping(db, 100)
     assert r["item_id"] == 500
     assert r["status"] in ("CONFIRMED",)
@@ -109,7 +115,7 @@ def test_rejected_item_excluded(tmp_path: Path) -> None:
         conn.execute("INSERT INTO gfx_observations VALUES ('dofus_maps','1:5:5',10,1,100,501,'hungarian_counts',0,1)")
         conn.execute("INSERT INTO gfx_observations VALUES ('dofus_maps','1:6:6',11,2,100,500,'hungarian_counts',0,1)")
     confidence.score_all(db)
-    mapping.reject(db, cfg, 100, 501)
+    _store(cfg).reject_association(100, 501)
     assert _mapping(db, 100)["item_id"] == 500
 
 
@@ -120,7 +126,7 @@ def test_dashboard_and_review_api(tmp_path: Path) -> None:
     db = tmp_path / "db.sqlite"
     dofus = make_db(db)
     cfg = make_config(tmp_path, db, dofus)
-    client = TestClient(create_app(cfg))
+    client = TestClient(build_studio_app(cfg))
 
     dash = client.get("/api/dashboard").json()
     assert len(dash) == 2
@@ -148,7 +154,7 @@ def test_viewer_worlds_and_harvest(tmp_path: Path) -> None:
     db = tmp_path / "db.sqlite"
     dofus = make_db(db)
     cfg = make_config(tmp_path, db, dofus)
-    client = TestClient(create_app(cfg))
+    client = TestClient(build_studio_app(cfg))
 
     worlds = client.get("/api/viewer/worlds").json()
     assert [w["id"] for w in worlds] == [1]
@@ -171,3 +177,46 @@ def test_viewer_worlds_and_harvest(tmp_path: Path) -> None:
     assert client.get("/api/viewer/map-at?world=1&x=5&y=5").json()["map_id"] == 10
     assert client.get("/api/viewer/map-at?world=1&x=6&y=6").json()["map_id"] == 11
     assert client.get("/api/viewer/map-at?world=1&x=99&y=99").status_code == 404
+
+
+# ----------------------------------------------------------------- error paths + static
+
+
+def test_viewer_worlds_keeps_float_cell_geometry(tmp_path: Path) -> None:
+    # Real dofus-maps worldmaps carry float32 geometry (cellW 69.5, cellH 49.70000076293945);
+    # the boundary model must pass them through unchanged instead of failing validation.
+    db = tmp_path / "db.sqlite"
+    dofus = make_db(db)
+    cfg = make_config(tmp_path, db, dofus)
+    worldmaps = cfg.dofus_worldmaps
+    worldmaps.write_text(json.dumps([
+        {"id": 1, "name": "Test World", "width": 1000, "height": 1000,
+         "originX": 0, "originY": 0, "cellW": 69.5, "cellH": 49.70000076293945,
+         "visible": True},
+    ]))
+    client = TestClient(build_studio_app(cfg))
+    worlds = client.get("/api/viewer/worlds")
+    assert worlds.status_code == 200
+    assert worlds.json()[0]["cellW"] == 69.5
+    assert worlds.json()[0]["cellH"] == 49.70000076293945
+
+
+def test_associate_without_interactive_gfx_is_400(tmp_path: Path) -> None:
+    db = tmp_path / "db.sqlite"
+    dofus = make_db(db)
+    cfg = make_config(tmp_path, db, dofus)
+    client = TestClient(build_studio_app(cfg))
+    # cell 9 of map 10 is a farm cell: no interactive gfx to confirm.
+    r = client.post("/api/review/maps/10/cells/9/associate", json={"item_id": 500})
+    assert r.status_code == 400
+    assert r.json() == {"detail": "no interactive gfx on cell 9 of map 10"}
+
+
+def test_static_frontend_is_served(tmp_path: Path) -> None:
+    db = tmp_path / "db.sqlite"
+    dofus = make_db(db)
+    cfg = make_config(tmp_path, db, dofus)
+    client = TestClient(build_studio_app(cfg))
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "text/html" in r.headers["content-type"]

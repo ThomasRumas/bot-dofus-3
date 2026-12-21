@@ -2,7 +2,7 @@
 
 The harvest loop sticks to **one** resource at a time and sweeps every cell that can
 hold it, instead of wandering to another resource after a couple of collects. It uses
-the isometric grid mapper (`services/grid.py`) to turn each `cell_id` into a window
+the isometric grid mapper (`domain/grid.py`) to turn each `cell_id` into a window
 pixel, hovers, OCRs the tooltip, and classifies it.
 
 ## Behaviour

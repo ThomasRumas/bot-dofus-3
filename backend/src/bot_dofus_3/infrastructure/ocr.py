@@ -1,17 +1,14 @@
-"""OCR the harvest tooltip and normalise resource names for matching.
+"""OCR the harvest tooltip: isolate the dark tooltip box and read it with tesseract.
 
 The tooltip is white text on a dark box, usually over a busy game background
 (wheat fields, foliage). Tesseract's auto-segmentation fails on that textured
 background, so :func:`ocr_tooltip` first isolates the dark tooltip box (the
 connected dark region holding the most white text pixels), then inverts and
-upscales it and OCRs just the box. Names are normalised (lower-case, accents
-stripped, whitespace collapsed) so OCR noise and the game's accent French
-(Blé, Trèfle à 5 feuilles…) match database names robustly.
+upscales it and OCRs just the box. Name normalisation and depletion detection are
+pure domain rules (:mod:`bot_dofus_3.domain.tooltip`).
 """
 
 from __future__ import annotations
-
-import unicodedata
 
 import numpy as np
 import pytesseract
@@ -19,15 +16,9 @@ from PIL import Image, ImageOps
 from scipy import ndimage
 
 __all__ = [
-    "DEPLETED_TOKEN",
     "find_tooltip_box",
-    "is_depleted",
-    "normalize_name",
     "ocr_tooltip",
 ]
-
-#: Normalised marker for a depleted ("Epuisé") node.
-DEPLETED_TOKEN = "epuise"
 
 #: 8-connectivity so the dark box stays in one component.
 _EIGHT = np.ones((3, 3), dtype=int)
@@ -102,15 +93,3 @@ def ocr_tooltip(
     tight = inverted.crop((3, 3, w - 3, h - 3)) if w > 6 and h > 6 else inverted
     enlarged = tight.resize((tight.width * 4, tight.height * 4), Image.Resampling.NEAREST)
     return pytesseract.image_to_string(enlarged, lang=lang, config="--psm 6 --oem 1")
-
-
-def normalize_name(text: str) -> str:
-    """Lower-case, strip accents (NFD + drop marks), collapse whitespace."""
-    decomposed = unicodedata.normalize("NFD", text)
-    stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
-    return " ".join(stripped.lower().split())
-
-
-def is_depleted(normalized_text: str) -> bool:
-    """True when the normalised tooltip marks the node as depleted ("Epuisé")."""
-    return DEPLETED_TOKEN in normalized_text

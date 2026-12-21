@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PIL import Image, ImageDraw
 
-from bot_dofus_3.services.combat import detect_combat
+from bot_dofus_3.infrastructure.combat import detect_combat
 
 
 def _combat_image() -> Image.Image:

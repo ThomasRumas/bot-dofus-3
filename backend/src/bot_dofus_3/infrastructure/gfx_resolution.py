@@ -39,7 +39,7 @@ from pathlib import Path
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from bot_dofus_3.services.gfx_mapping import _expected, _observed, correlate, load_dofus_maps
+from bot_dofus_3.infrastructure.gfx_mapping import _expected, _observed, correlate, load_dofus_maps
 
 __all__ = [
     "AMBIGUOUS",

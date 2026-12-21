@@ -4,7 +4,7 @@
 client (no dependency on [dofus-sqlite](https://github.com/ledouxm/dofus-sqlite)), and how a
 harvestable resource ends up tied to the **cell** it sits on. Grounded in the client bundles
 under `…/Ankama/Games/dofus/DofusContent/Content/` and the code in `backend/tools/map-extractor` and
-`backend/src/bot_dofus_3/services/map_resources.py`.
+`backend/src/bot_dofus_3/infrastructure/map_resources.py`.
 
 **Reader.** Developers changing the extractor, the resource database, or the farm loop.
 
@@ -190,7 +190,7 @@ Verified against the local client and the reference release:
 | `collectable` root | 150 entries, `gfx_id` always 0 | no join there either |
 | Interactive element fields | `position, rotation, scale, color, gfx_id, display_behaviour, cell_id, play_animation, player_guild_customisable, requires_server_update, min/max_delay, is_staging_target, background, display_order, interactive_id` | **no type/collectable field** |
 
-So `gfx_id → item_id` must be produced by us. The resolver (`services/gfx_resolution.py`)
+So `gfx_id → item_id` must be produced by us. The resolver (`infrastructure/gfx_resolution.py`)
 collects evidence from three sources, in strength order, and aggregates it **globally** — a gfx
 is one graphical asset reused across maps, so every map comparison reinforces, challenges or
 refines the same global knowledge base:
@@ -248,7 +248,7 @@ labels file directly.
 
 ## 5. What the bot gets
 
-`backend/src/bot_dofus_3/services/map_resources.py`:
+`backend/src/bot_dofus_3/infrastructure/map_resources.py`:
 
 | Call | Answers |
 | --- | --- |

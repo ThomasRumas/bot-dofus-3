@@ -25,25 +25,24 @@ What is **not** done yet: multi-map routing is config-driven only (no autonomous
 
 ## How it works
 
-The code is split into small, testable services under `backend/src/bot_dofus_3/services/`
-(the Python project root is `backend/`):
+The code is split into layers under `backend/src/bot_dofus_3/` (the Python project
+root is `backend/`): `domain/` (pure rules), `application/` (use cases + ports),
+`infrastructure/` (adapters), `presentation/` (the HTTP studio) and a single
+`bootstrap.py` composition root that wires the concretes together:
 
-| Service | Responsibility |
+| Layer / module | Responsibility |
 | --- | --- |
-| `client` | All real input via `pyautogui` (clicks, movement hotkeys). |
-| `movement` | Direction (N/S/W/E) to keyboard-combo mapping. |
-| `window` | Locates the Dofus window and converts window coordinates to screen coordinates. |
-| `focus` | Brings Dofus to the foreground (macOS via AppleScript). |
-| `logger` | Timestamped log lines to stdout or a file. |
-| `farm` | The config-driven farming loop. |
-| `grid` | Resolution-independent isometric `cell_id` <-> pixel mapper. |
-| `combat` | Detects an in-progress fight (red/blue positioning cells). |
-| `ocr` | Tooltip isolation, OCR and name normalisation. |
-| `harvest` | The one-map harvest loop / resource sweep. |
-| `map_resources` | The harvested map resource database (gfx/cell -> resource). |
-| `gfx_resolution` | Global gfx -> resource resolution: observations, candidates, statused mappings, conflicts. |
+| `domain/movement`, `domain/grid` | Direction (N/S/W/E) to keyboard-combo mapping; resolution-independent isometric `cell_id` <-> pixel mapper. |
+| `domain/tooltip`, `domain/resources`, `domain/window`, `domain/errors` | Tooltip classification + name normalisation; resource entities; window geometry; domain errors. |
+| `application/farm`, `application/harvest`, `application/smoke` | The config-driven farming loop, the one-map harvest loop / resource sweep, the smoke-test runner. |
+| `application/studio`, `application/ports` | The studio use cases (dashboard, viewer, review) and the port protocols they depend on. |
+| `infrastructure/client`, `infrastructure/capture`, `infrastructure/ocr`, `infrastructure/combat` | All real input via `pyautogui` (clicks, movement hotkeys); window capture; tooltip isolation + OCR; fight detection. |
+| `infrastructure/window`, `infrastructure/focus`, `infrastructure/logger` | Locates the Dofus window; brings it to the foreground (macOS via AppleScript); timestamped log lines to stdout or a file. |
+| `infrastructure/map_resources`, `infrastructure/gfx_resolution`, `infrastructure/studio_store`, `infrastructure/dofus_maps` | The harvested map resource database (gfx/cell -> resource); global gfx -> resource resolution (observations, candidates, statused mappings, conflicts); the studio's SQLite surface; the dofus-maps JSON cache. |
+| `presentation/http` | The studio's FastAPI app: thin routers, boundary schemas, static frontend. |
 
-`cli.py` wires everything together and exposes the entry point.
+`cli.py`, `harvest_cli.py` and `studio/` are the entry points; they delegate the
+wiring to `bootstrap.py`.
 
 ## Requirements
 

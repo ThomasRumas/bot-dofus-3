@@ -17,76 +17,18 @@ to an item and recorded into ``cell_overrides``, fixing the map as the bot works
 from __future__ import annotations
 
 import random
-import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
 
 from PIL import Image
 
-from bot_dofus_3.services.combat import detect_combat
-from bot_dofus_3.services.grid import DofusGridMapper
-from bot_dofus_3.services.logger import Logger
-from bot_dofus_3.services.map_resources import ResourceCell, ResourceSummary
-from bot_dofus_3.services.ocr import find_tooltip_box, is_depleted, normalize_name, ocr_tooltip
+from bot_dofus_3.application.ports import HarvestClient, LoggerLike, ResourceStore
+from bot_dofus_3.domain.grid import DofusGridMapper
+from bot_dofus_3.domain.tooltip import classify_tooltip, normalize_name
 
-__all__ = ["HarvestConfig", "HarvestRunner", "classify_tooltip"]
-
-
-#: Normalised marker for the harvest action button ("Faucher"). It is present on
-#: every harvestable node and survives OCR noise that drops the short, accented
-#: resource name, so it is a reliable "can harvest" signal on its own.
-HARVEST_TOKEN = "faucher"
-
-
-def classify_tooltip(normalized_text: str, names: set[str]) -> str:
-    """Classify a normalised tooltip: ``depleted`` | ``available`` | ``other``.
-
-    Depleted wins (a node marked "Epuisé" is never harvested); otherwise a
-    **whole-word** resource-name match or the "Faucher" harvest button makes it
-    harvestable — a stray "ble" inside "garbled" must not count as a match.
-    Pure — no IO.
-    """
-    if is_depleted(normalized_text):
-        return "depleted"
-    if any(
-        name and re.search(rf"\b{re.escape(name)}\b", normalized_text) for name in names
-    ) or re.search(rf"\b{re.escape(HARVEST_TOKEN)}\b", normalized_text):
-        return "available"
-    return "other"
-
-
-#: Default RNG shared by runners that do not pass one.
-_DEFAULT_RNG: random.Random = random.Random()
-
-
-class _ResourceStore(Protocol):
-    """Structural type: the database surface the harvest loop needs.
-
-    ``ResourceDatabase`` satisfies it; test doubles can implement just this subset.
-    """
-
-    def get_map_resources(
-        self, x: int, y: int, *, world_map: int | None = None
-    ) -> list[ResourceCell]: ...
-
-    def get_resource_summary(
-        self, x: int, y: int, *, world_map: int | None = None
-    ) -> list[ResourceSummary]: ...
-
-    def mapping_of(self, gfx_id: int | None) -> tuple[int, str, float] | None: ...
-
-    def resolved_resource(self, map_id: int, cell_id: int, gfx_id: int | None) -> int | None: ...
-
-    def cell_resource(self, map_id: int, cell_id: int) -> int | None: ...
-
-    def record_cell_resource(
-        self, map_id: int, cell_id: int, gfx_id: int | None, item_id: int, source: str = "runtime"
-    ) -> None: ...
-
-    def resolve_item_id(self, normalized_text: str) -> int | None: ...
+__all__ = ["HarvestConfig", "HarvestRunner"]
 
 
 @dataclass(frozen=True)
@@ -108,23 +50,29 @@ class HarvestConfig:
     debug_dir: str | None = None
 
 
+#: Default RNG shared by runners that do not pass one.
+_DEFAULT_RNG: random.Random = random.Random()
+
+
 class HarvestRunner:
     """Drive one-map harvesting. Every side effect is injectable for tests."""
 
     def __init__(
         self,
         *,
-        client: _HarvestClient,
+        client: HarvestClient,
         capture: Callable[[], Image.Image],
-        db: _ResourceStore,
+        db: ResourceStore,
         config: HarvestConfig,
-        ocr: Callable[..., str] = ocr_tooltip,
+        ocr: Callable[..., str],
         sleep: Callable[[float], None] = time.sleep,
         rng: random.Random = _DEFAULT_RNG,
-        logger: Logger | None = None,
+        logger: LoggerLike | None = None,
         grid: DofusGridMapper | None = None,
-        combat_detect: Callable[[Image.Image], bool] = detect_combat,
+        combat_detect: Callable[[Image.Image], bool],
         combat_wait: Callable[[], None] | None = None,
+        # Debug-only: crops the hovered tooltip box in _save_debug; None saves the full frame.
+        tooltip_box: Callable[..., tuple[int, int, int, int] | None] | None = None,
     ) -> None:
         self._client = client
         self._capture = capture
@@ -137,6 +85,7 @@ class HarvestRunner:
         self._grid = grid
         self._combat_detect = combat_detect
         self._combat_wait = combat_wait
+        self._tooltip_box = tooltip_box
         #: cell_id -> "collected" | "skipped" for the current sweep (inspectable).
         self._memory: dict[int, str] = {}
         # cell_id -> [(map_id, gfx_id), ...]; a cell can hold several interactives.
@@ -301,7 +250,7 @@ class HarvestRunner:
         """
         directory = Path(self._config.debug_dir or ".")
         directory.mkdir(parents=True, exist_ok=True)
-        box = find_tooltip_box(image, near=(x, y))
+        box = self._tooltip_box(image, near=(x, y)) if self._tooltip_box is not None else None
         if box is not None:
             x0, y0, x1, y1 = box
             crop = image.crop((max(0, x0 - 4), max(0, y0 - 4), x1 + 5, y1 + 5))
@@ -358,11 +307,3 @@ class HarvestRunner:
         return sorted(
             {s.item_id for s in self._db.get_resource_summary(self._config.map_x, self._config.map_y)}
         )
-
-
-class _HarvestClient(Protocol):
-    """Structural type: the client actions the harvest loop needs."""
-
-    def hover(self, x: int, y: int) -> tuple[int, int]: ...
-
-    def click(self, x: int, y: int) -> tuple[int, int]: ...

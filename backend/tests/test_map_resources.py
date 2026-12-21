@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from bot_dofus_3.services.map_resources import (
+from bot_dofus_3.infrastructure.map_resources import (
     ResourceDatabase,
     apply_gfx_overrides,
 )

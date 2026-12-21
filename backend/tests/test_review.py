@@ -8,7 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from bot_dofus_3.studio import review
+from bot_dofus_3.application.studio import get_review_resources
+from bot_dofus_3.infrastructure.dofus_maps import DofusMapsLoader
+from bot_dofus_3.infrastructure.studio_store import SqliteStudioStore
 
 SCHEMA = """
 CREATE TABLE resources (item_id INTEGER, name_en TEXT, name_fr TEXT);
@@ -65,24 +67,29 @@ def db(tmp_path: Path) -> Path:
 def test_harvest_resources_reads_dofus_list_and_en_names(tmp_path: Path, db: Path) -> None:
     src = tmp_path / "res.json"
     src.write_text(json.dumps([{"id": 303, "name": "Bois de Frêne", "level": 1, "job": "Bûcheron", "icon": 38017, "total": 647}]))
-    out = review.harvest_resources(src, db)
+    store = SqliteStudioStore(db_path=db)
+    maps = DofusMapsLoader(dofus_resources=src, dofus_maps=db, dofus_worldmaps=db, dofus_tiles=db)
+    out = get_review_resources(store, maps)
     assert out == [{"item_id": 303, "name_fr": "Bois de Frêne", "name_en": "Ash Wood",
                     "level": 1, "job": "Bûcheron", "icon": 38017, "total": 647}]
 
 
 def test_regions(db: Path) -> None:
-    assert review.regions(db) == [{"area_id": 0, "name": "Amakna"}, {"area_id": 18, "name": "Astrub"}]
+    store = SqliteStudioStore(db_path=db)
+    assert store.regions() == [{"area_id": 0, "name": "Amakna"}, {"area_id": 18, "name": "Astrub"}]
 
 
 def test_resource_maps_and_region_filter(db: Path) -> None:
-    maps = review.resource_maps(db, 303)
+    store = SqliteStudioStore(db_path=db)
+    maps = store.resource_maps(303)
     assert [m["map_id"] for m in maps] == [100, 101]
     assert maps[0]["region"] == "Amakna"
-    assert review.resource_maps(db, 303, region=18) == []
+    assert store.resource_maps(303, region=18) == []
 
 
 def test_map_cells_confirmed_and_probable(db: Path) -> None:
-    data = review.map_cells(db, 100)
+    store = SqliteStudioStore(db_path=db)
+    data = store.map_cells(100)
     by = {c["cell_id"]: c for c in data["cells"]}
     assert by[5]["item_id"] == 303 and by[5]["verified"]        # global CONFIRMED gfx
     assert by[20]["item_id"] == 473 and not by[20]["verified"]  # PROBABLE gfx
@@ -91,6 +98,7 @@ def test_map_cells_confirmed_and_probable(db: Path) -> None:
 
 
 def test_cell_gfx(db: Path) -> None:
-    assert review.cell_gfx(db, 100, 78) == 3213
-    assert review.cell_gfx(db, 100, 999) is None
-    assert review.cell_gfx(db, 100, 9) is None  # farm cell, no interactive
+    store = SqliteStudioStore(db_path=db)
+    assert store.cell_gfx(100, 78) == 3213
+    assert store.cell_gfx(100, 999) is None
+    assert store.cell_gfx(100, 9) is None  # farm cell, no interactive

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from bot_dofus_3.services.grid import CELLS, DofusGridMapper, ViewportConfig
+from bot_dofus_3.domain.grid import CELLS, DofusGridMapper, ViewportConfig
 
 RESOLUTIONS = [(1920, 1080), (1280, 720), (1024, 768), (800, 600)]
 

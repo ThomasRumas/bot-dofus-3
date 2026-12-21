@@ -12,14 +12,14 @@ from pathlib import Path
 
 import pytest
 
-from bot_dofus_3.services.farm import (
+from bot_dofus_3.application.farm import (
     FarmConfig,
     FarmMap,
     FarmRunner,
     FarmStep,
     load_farm_config,
 )
-from bot_dofus_3.services.movement import Direction
+from bot_dofus_3.domain.movement import Direction
 
 # examples/ stays at the repo root: backend/tests -> backend -> repo root.
 FARM_EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "farm_example.json"

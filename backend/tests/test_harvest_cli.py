@@ -6,8 +6,8 @@ import json
 import sqlite3
 from pathlib import Path
 
-from bot_dofus_3.harvest_cli import _print_map_state
-from bot_dofus_3.services.map_resources import ResourceDatabase
+from bot_dofus_3.bootstrap import print_map_state
+from bot_dofus_3.infrastructure.map_resources import ResourceDatabase
 
 
 def _db(tmp_path: Path) -> tuple[Path, Path]:
@@ -37,7 +37,7 @@ def _db(tmp_path: Path) -> tuple[Path, Path]:
 
 def test_show_map_hides_resources_absent_from_dofus_maps(tmp_path: Path, capsys) -> None:
     path, dofus = _db(tmp_path)
-    _print_map_state(6, -29, str(path), str(dofus))
+    print_map_state(6, -29, str(path), str(dofus))
     out = capsys.readouterr().out
     assert "Orge" in out
     assert "Sauge" not in out  # not on this map per the reference
@@ -47,7 +47,7 @@ def test_show_map_keeps_runtime_confirmed_absent_resource(tmp_path: Path, capsys
     # A cell the bot confirmed in game is shown even if the reference doesn't list it.
     path, dofus = _db(tmp_path)
     ResourceDatabase(path).record_cell_resource(10, 5, 660, 428)
-    _print_map_state(6, -29, str(path), str(dofus))
+    print_map_state(6, -29, str(path), str(dofus))
     out = capsys.readouterr().out
     assert "Sauge" in out
     assert "RUNTIME" in out
@@ -55,7 +55,7 @@ def test_show_map_keeps_runtime_confirmed_absent_resource(tmp_path: Path, capsys
 
 def test_show_map_without_dofus_cache_shows_everything(tmp_path: Path, capsys) -> None:
     path, _dofus = _db(tmp_path)
-    _print_map_state(6, -29, str(path), str(tmp_path / "missing.json"))
+    print_map_state(6, -29, str(path), str(tmp_path / "missing.json"))
     out = capsys.readouterr().out
     assert "Sauge" in out
     assert "Orge" in out

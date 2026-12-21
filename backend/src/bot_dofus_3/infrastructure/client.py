@@ -16,9 +16,10 @@ from collections.abc import Callable
 
 import pyautogui
 
-from bot_dofus_3.services.logger import Logger
-from bot_dofus_3.services.movement import Direction, Map
-from bot_dofus_3.services.window import Window, find_dofus_window
+from bot_dofus_3.domain.movement import Direction, Map
+from bot_dofus_3.domain.window import Window
+from bot_dofus_3.infrastructure.logger import Logger
+from bot_dofus_3.infrastructure.window import find_dofus_window
 
 __all__ = ["DofusClient"]
 
