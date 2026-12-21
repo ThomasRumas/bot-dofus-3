@@ -25,6 +25,9 @@ __all__ = [
     "MapAt",
     "MapCells",
     "MappingRow",
+    "PathRequest",
+    "PathRoute",
+    "PathStep",
     "Region",
     "ResourceMap",
     "ReviewResource",
@@ -201,3 +204,37 @@ class HarvestRunInfo(BaseModel):
     map_y: int | None
     result: HarvestRunResult | None
     error: str | None
+
+
+class PathRequest(BaseModel):
+    """Generate the harvest route for one zone + resource selection.
+
+    ``item_ids`` must not be empty: generating a route for nothing selected is
+    a client mistake, rejected with a 422 (``min_length``).
+    """
+
+    world: int
+    item_ids: Annotated[list[int], Field(min_length=1)]
+
+
+class PathStep(BaseModel):
+    """One map visit of the route.
+
+    ``direction`` is the move that reaches the NEXT entry (null on the last);
+    ``item_ids`` lists the selected resources the map holds ([] for transit).
+    The literals mirror :class:`~bot_dofus_3.domain.movement.Direction` values.
+    """
+
+    map_id: int
+    world_map: int
+    pos_x: int
+    pos_y: int
+    item_ids: list[int]
+    direction: Literal["north", "south", "east", "west"] | None
+
+
+class PathRoute(BaseModel):
+    """The ordered route: every selected-resource map, adjacent steps, capped."""
+
+    maps: list[PathStep]
+    map_count: int

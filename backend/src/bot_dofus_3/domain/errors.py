@@ -7,7 +7,10 @@ __all__ = [
     "DomainError",
     "MapNotFound",
     "NoActiveRun",
+    "NoHarvestPositions",
+    "RouteTooLong",
     "RunAlreadyActive",
+    "UnreachableMaps",
 ]
 
 
@@ -29,3 +32,15 @@ class RunAlreadyActive(DomainError):
 
 class NoActiveRun(DomainError):
     """No harvest run is active, so there is nothing to stop."""
+
+
+class NoHarvestPositions(DomainError):
+    """None of the selected resources has a harvest position in the world."""
+
+
+class RouteTooLong(DomainError):
+    """Covering the selection needs more maps than the route cap allows."""
+
+
+class UnreachableMaps(DomainError):
+    """The target maps are disconnected in the world's adjacency graph."""

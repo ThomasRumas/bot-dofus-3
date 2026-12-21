@@ -150,6 +150,31 @@ class SqliteStudioStore:
             ).fetchone()
         return dict(row) if row else None
 
+    def world_maps(self, world: int) -> list[dict[str, Any]]:
+        """Every map of one world (id-ordered) — the path router's node set.
+
+        Bulk read on purpose: a world holds thousands of maps and the router
+        resolves thousands of harvest positions against them in memory.
+        """
+        with _connect(self._db_path) as conn:
+            rows = conn.execute(
+                "SELECT id AS map_id, world_map, pos_x, pos_y FROM map_information "
+                "WHERE world_map = ? ORDER BY id",
+                (world,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def scroll_actions(self) -> list[dict[str, Any]]:
+        """Raw map_scroll_action rows (2k rows total) for the path router's
+        adjacency graph; the router filters them to the requested world."""
+        with _connect(self._db_path) as conn:
+            rows = conn.execute(
+                "SELECT id, right_exists, bottom_exists, left_exists, top_exists, "
+                "right_map_id, bottom_map_id, left_map_id, top_map_id "
+                "FROM map_scroll_action"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
     def cell_gfx(self, map_id: int, cell_id: int) -> int | None:
         """The interactive gfx_id sitting on this cell (the graphic a human confirms)."""
         with _connect(self._db_path) as conn:

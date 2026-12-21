@@ -24,9 +24,12 @@ from bot_dofus_3.domain.errors import (
     CellGfxNotFound,
     MapNotFound,
     NoActiveRun,
+    NoHarvestPositions,
+    RouteTooLong,
     RunAlreadyActive,
+    UnreachableMaps,
 )
-from bot_dofus_3.presentation.http.routes import bot, dashboard, review, viewer
+from bot_dofus_3.presentation.http.routes import bot, dashboard, path, review, viewer
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +72,7 @@ def create_app(
     app.include_router(viewer.router)
     app.include_router(review.router)
     app.include_router(bot.router)
+    app.include_router(path.router)
 
     @app.exception_handler(MapNotFound)
     async def map_not_found(request: Request, exc: MapNotFound) -> JSONResponse:
@@ -85,6 +89,20 @@ def create_app(
     @app.exception_handler(NoActiveRun)
     async def no_active_run(request: Request, exc: NoActiveRun) -> JSONResponse:
         return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+    # Path generation: the payload is well-formed but unprocessable against the
+    # world data (no state conflict, endpoints exist) — 422, translated once.
+    @app.exception_handler(NoHarvestPositions)
+    async def no_harvest_positions(request: Request, exc: NoHarvestPositions) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+    @app.exception_handler(RouteTooLong)
+    async def route_too_long(request: Request, exc: RouteTooLong) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+    @app.exception_handler(UnreachableMaps)
+    async def unreachable_maps(request: Request, exc: UnreachableMaps) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": str(exc)})
 
     # ---- static content ---------------------------------------------------------
     if icons_dir.exists():

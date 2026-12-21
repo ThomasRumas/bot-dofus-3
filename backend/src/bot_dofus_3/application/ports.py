@@ -43,6 +43,16 @@ class StudioStore(Protocol):
 
     def map_at(self, world: int, x: int, y: int) -> dict[str, Any] | None: ...
 
+    def world_maps(self, world: int) -> list[dict[str, Any]]:
+        """Every map of one world (``map_id``, ``world_map``, ``pos_x``, ``pos_y``),
+        ordered by map id — the node set the path router resolves positions on."""
+        ...
+
+    def scroll_actions(self) -> list[dict[str, Any]]:
+        """Raw ``map_scroll_action`` rows (edge flags + target map ids) for the
+        path router's adjacency graph."""
+        ...
+
     def cell_gfx(self, map_id: int, cell_id: int) -> int | None: ...
 
     def validate_association(
