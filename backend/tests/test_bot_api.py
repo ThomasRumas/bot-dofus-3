@@ -534,7 +534,23 @@ def test_path_boundary_rejections(tmp_path: Path) -> None:
     # both modes and an unknown field are all 422s that never start a run.
     client, _ = _make_path_client(tmp_path)
     assert client.post("/api/bot/runs", json={"path": [], "item_ids": [289]}).status_code == 422
-    over_cap = {"path": [_PATH_REQUEST["path"][0]] * 51, "item_ids": [289]}
+    # Feature 021: the cap counts DISTINCT harvest steps, not entries — 31
+    # distinct harvest maps exceed MAX_ROUTE_STEPS (revisiting one map with
+    # repeated entries is transit-like and stays valid, cf. test_path_run.py).
+    over_cap = {
+        "path": [
+            {
+                "map_id": 10 + i,
+                "world_map": 1,
+                "pos_x": 6,
+                "pos_y": -29,
+                "item_ids": [289],
+                "direction": "south",
+            }
+            for i in range(31)
+        ],
+        "item_ids": [289],
+    }
     assert client.post("/api/bot/runs", json=over_cap).status_code == 422
     both_modes = {**_PATH_REQUEST, "map_x": 6, "map_y": -29}
     assert client.post("/api/bot/runs", json=both_modes).status_code == 422
@@ -542,6 +558,29 @@ def test_path_boundary_rejections(tmp_path: Path) -> None:
     assert client.post("/api/bot/runs", json=unknown).status_code == 422
     # A rejected start never touched the run state.
     assert client.get("/api/bot/runs/current").json()["state"] == "idle"
+
+
+def test_path_start_accepts_pass_through_waypoint_flags(tmp_path: Path) -> None:
+    # AC-a (feature 022): the generated subset-route shape 021 rejected — 35
+    # distinct harvest maps, but only 30 are planned waypoints; the walk's 5
+    # bonus pass-throughs keep their item_ids with is_waypoint=False. The run
+    # boundary counts planned stops: the route launches (200, not 422).
+    client, _ = _make_path_client(tmp_path)
+    path = [
+        {
+            "map_id": 10 + i,
+            "world_map": 1,
+            "pos_x": 6,
+            "pos_y": -29 - i,
+            "item_ids": [289],
+            "is_waypoint": i < 30,
+            "direction": "south",
+        }
+        for i in range(35)
+    ]
+    response = client.post("/api/bot/runs", json={"path": path, "item_ids": [289]})
+    assert response.status_code == 200
+    assert response.json()["state"] == "running"
 
 
 def test_path_factory_failure_surfaces_as_error(tmp_path: Path) -> None:

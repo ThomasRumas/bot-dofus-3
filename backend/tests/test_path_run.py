@@ -358,7 +358,7 @@ def _wire_step(map_id: int) -> dict[str, Any]:
 
 
 @st.composite
-def _valid_paths(draw: st.DrawFn, max_steps: int = 50) -> list[dict[str, Any]]:
+def _valid_paths(draw: st.DrawFn, max_steps: int = 30) -> list[dict[str, Any]]:
     count = draw(st.integers(min_value=1, max_value=max_steps))
     return [
         {
@@ -367,6 +367,9 @@ def _valid_paths(draw: st.DrawFn, max_steps: int = 50) -> list[dict[str, Any]]:
             "pos_x": draw(st.integers(min_value=-1000, max_value=1000)),
             "pos_y": draw(st.integers(min_value=-1000, max_value=1000)),
             "item_ids": draw(st.lists(st.integers(min_value=1, max_value=10**6), max_size=3)),
+            # Feature 022: the flag only ever REDUCES the counted waypoints,
+            # so any drawn combination of ≤30 entries stays valid.
+            "is_waypoint": draw(st.booleans()),
             "direction": draw(st.sampled_from(["north", "south", "east", "west", None])),
         }
         for _ in range(count)
@@ -375,7 +378,8 @@ def _valid_paths(draw: st.DrawFn, max_steps: int = 50) -> list[dict[str, Any]]:
 
 @given(steps=_valid_paths())
 def test_valid_path_request_round_trips(steps: list[dict[str, Any]]) -> None:
-    # AC-1 + rule 002: any valid 1..50-step path validates, and to_domain()
+    # AC-1 + rule 002: any path with ≤30 distinct harvest steps validates
+    # (feature 021: the cap counts waypoints, not entries), and to_domain()
     # preserves every field (direction -> Direction, null kept on any step).
     request = PathRunStartRequest.model_validate({"path": steps})
     domain = request.to_domain()
@@ -395,9 +399,46 @@ def test_empty_path_is_rejected() -> None:
         PathRunStartRequest.model_validate({"path": []})
 
 
-@given(length=st.integers(min_value=51, max_value=80))
+@given(length=st.integers(min_value=31, max_value=60))
 def test_over_cap_path_is_rejected(length: int) -> None:
-    # EC-2: more than MAX_ROUTE_MAPS steps (the 015 generation cap mirrored)
-    # are rejected at the boundary.
+    # EC-2: more than MAX_ROUTE_STEPS distinct harvest steps (the 021
+    # generation cap mirrored) are rejected at the boundary. The wire steps
+    # carry no is_waypoint flag: the True default keeps hand-crafted paths
+    # counting every harvest entry — the feature 021 behavior (feature 022).
     with pytest.raises(ValidationError):
         PathRunStartRequest.model_validate({"path": [_wire_step(i) for i in range(length)]})
+
+
+@given(length=st.integers(min_value=31, max_value=45))
+def test_over_cap_flagged_waypoints_are_rejected(length: int) -> None:
+    # AC-b (feature 022): the guardrail survives the flag — more than 30
+    # distinct harvest maps explicitly marked is_waypoint=True are still
+    # rejected (a genuinely over-cap hand-crafted path).
+    with pytest.raises(ValidationError):
+        PathRunStartRequest.model_validate(
+            {"path": [{**_wire_step(i), "is_waypoint": True} for i in range(length)]}
+        )
+
+
+def test_pass_through_entries_are_not_planned_waypoints() -> None:
+    # AC-a (feature 022): the generated subset-route shape 021 rejected — 35
+    # distinct harvest maps, but only 30 are PLANNED waypoints (is_waypoint);
+    # the other 5 are walk pass-throughs (bonus harvest). The cap counts
+    # planned stops: accepted, and to_domain() keeps all 35 for the runner.
+    path = []
+    for i in range(35):
+        step = _wire_step(i)
+        step["is_waypoint"] = i < 30
+        path.append(step)
+    request = PathRunStartRequest.model_validate({"path": path})
+    assert len(request.to_domain()) == 35
+
+
+def test_transit_heavy_path_is_accepted() -> None:
+    # EC-6 (feature 021): transit entries are not capped — a 60-entry walk
+    # over 3 harvest steps validates and round-trips in full.
+    path = [_wire_step(i) for i in range(58)] + [_wire_step(900), _wire_step(901)]
+    for step in path[1:58]:
+        step["item_ids"] = []
+    request = PathRunStartRequest.model_validate({"path": path})
+    assert len(request.to_domain()) == 60

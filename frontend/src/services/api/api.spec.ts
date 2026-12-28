@@ -58,7 +58,7 @@ describe('apiRequest', () => {
   })
 
   it('exposes status and the FastAPI detail on ApiError', async () => {
-    const detail = 'covering the selection needs 83 maps, max 50'
+    const detail = 'none of the selected resources has a harvest position in world 1'
     stubFetch({ ok: false, status: 422, text: async () => JSON.stringify({ detail }) })
 
     const error = await apiRequest('/api/path').catch((caught: unknown) => caught)

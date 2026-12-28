@@ -21,7 +21,8 @@ import {
 
 const store = useBotStore()
 const router = useRouter()
-const { run, jobs, job, resources, selected, worlds, world, path, pollError } = storeToRefs(store)
+const { run, jobs, job, resources, selected, worlds, world, path, pathCounts, pollError } =
+  storeToRefs(store)
 
 const resourceFilter = ref('')
 
@@ -42,9 +43,14 @@ const canStart = computed(() => path.value != null && !runActive.value)
 const firstStep = computed(() => path.value?.[0] ?? null)
 
 const pathSubtitle = computed(() => {
-  if (!path.value) return 'No route generated yet.'
+  if (!path.value || !pathCounts.value) return 'No route generated yet.'
   const zone = worlds.value.find((entry) => entry.id === world.value)?.name
-  return zone ? `${zone} · ${path.value.length} maps` : `${path.value.length} maps`
+  const { step_count: steps, map_count: maps, resource_count: harvests } = pathCounts.value
+  const counts =
+    `${steps} step${steps === 1 ? '' : 's'}` +
+    ` · ${maps} map${maps === 1 ? '' : 's'}` +
+    ` · ${harvests} resource${harvests === 1 ? '' : 's'}`
+  return zone ? `${zone} · ${counts}` : counts
 })
 
 // Full step details don't fit the canvas tiles — they live in the tile title.
@@ -127,8 +133,8 @@ async function generate() {
   try {
     await store.generatePath()
   } catch (error) {
-    // The three path 422s (RouteTooLong / NoHarvestPositions / UnreachableMaps)
-    // carry their full explanation in detail — surface it verbatim.
+    // The NoHarvestPositions 422 carries its full explanation in detail —
+    // surface it verbatim.
     toastError(errMessage(error))
   }
 }
@@ -229,7 +235,7 @@ onUnmounted(() => {
             <div class="space-y-1.5">
               <CardTitle>Build a harvest route</CardTitle>
               <CardDescription>
-                Three choices. One optimized path. Max 50 maps, one zone.
+                Three choices. One optimized path. Up to 30 harvest steps, one zone.
               </CardDescription>
             </div>
             <Badge variant="secondary">Draft</Badge>

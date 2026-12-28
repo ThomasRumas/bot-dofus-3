@@ -81,6 +81,7 @@ const stepA: PathStep = {
   pos_x: 2,
   pos_y: 3,
   item_ids: [5],
+  is_waypoint: true,
   direction: 'north',
 }
 const stepB: PathStep = {
@@ -89,9 +90,12 @@ const stepB: PathStep = {
   pos_x: 2,
   pos_y: 2,
   item_ids: [5, 6],
+  is_waypoint: false, // walk pass-through holding bonus resources
   direction: null,
 }
-const route: PathRoute = { maps: [stepA, stepB], map_count: 2 }
+// Counts deliberately differ from what the steps imply (1 step over 2 entries,
+// 7 resources) so the subtitle assertions prove the counts render as sent.
+const route: PathRoute = { maps: [stepA, stepB], step_count: 1, map_count: 2, resource_count: 7 }
 
 function runInfo(overrides: Partial<HarvestRunInfo> = {}): HarvestRunInfo {
   return {
@@ -148,7 +152,7 @@ describe('BotView', () => {
       expect(store.worlds.map((w) => w.name)).toEqual(['Incarnam', 'Monde des Douze']),
     )
     expect(wrapper.text()).toContain('Build a harvest route')
-    expect(wrapper.text()).toContain('Max 50 maps, one zone')
+    expect(wrapper.text()).toContain('Up to 30 harvest steps, one zone')
     // No job picked yet: the resource list asks for one, generate + start are out of reach.
     expect(wrapper.get('[data-testid="resource-list"]').text()).toContain('Select a job first.')
     expect(wrapper.get('[data-testid="generate-button"]').attributes('disabled')).toBeDefined()
@@ -199,7 +203,7 @@ describe('BotView', () => {
     await wrapper.get('[data-item="5"]').trigger('click')
     await wrapper.get('[data-item="6"]').trigger('click')
 
-    // No cap on the selection (the 50-map route cap is the only guardrail).
+    // No cap on the selection (the 30-step route cap is the only guardrail).
     expect(store.selected).toEqual([5, 6])
     expect(wrapper.get('[data-testid="selection-count"]').text()).toBe('2 selected')
   })
@@ -232,7 +236,9 @@ describe('BotView', () => {
 
     await vi.waitFor(() => expect(generateMock).toHaveBeenCalledWith(1, [5]))
     await vi.waitFor(() => expect(wrapper.find('[data-testid="path-list"]').exists()).toBe(true))
-    expect(wrapper.get('[data-testid="path-count"]').text()).toContain('2 maps')
+    expect(wrapper.get('[data-testid="path-count"]').text()).toBe(
+      'Monde des Douze · 1 step · 2 maps · 7 resources',
+    )
 
     // Canvas tiles: one per map, in order, labelled with the zone-map coordinates
     // (what the player reads off the game); identity/coords, held resources and the
@@ -259,7 +265,7 @@ describe('BotView', () => {
   })
 
   it('toasts the 422 detail verbatim when path generation fails', async () => {
-    const detail = 'covering the selection needs 83 maps, max 50 — narrow your resources or zone'
+    const detail = 'none of the selected resources has a harvest position in world 1'
     generateMock.mockRejectedValue(new ApiError(422, JSON.stringify({ detail })))
     const { wrapper, store } = await mountView()
     await readyToGenerate(store)

@@ -25,9 +25,7 @@ from bot_dofus_3.domain.errors import (
     MapNotFound,
     NoActiveRun,
     NoHarvestPositions,
-    RouteTooLong,
     RunAlreadyActive,
-    UnreachableMaps,
 )
 from bot_dofus_3.presentation.http.routes import bot, dashboard, path, review, viewer
 
@@ -94,14 +92,6 @@ def create_app(
     # world data (no state conflict, endpoints exist) — 422, translated once.
     @app.exception_handler(NoHarvestPositions)
     async def no_harvest_positions(request: Request, exc: NoHarvestPositions) -> JSONResponse:
-        return JSONResponse(status_code=422, content={"detail": str(exc)})
-
-    @app.exception_handler(RouteTooLong)
-    async def route_too_long(request: Request, exc: RouteTooLong) -> JSONResponse:
-        return JSONResponse(status_code=422, content={"detail": str(exc)})
-
-    @app.exception_handler(UnreachableMaps)
-    async def unreachable_maps(request: Request, exc: UnreachableMaps) -> JSONResponse:
         return JSONResponse(status_code=422, content={"detail": str(exc)})
 
     # ---- static content ---------------------------------------------------------

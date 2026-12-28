@@ -9,6 +9,7 @@ import {
   startPathBotRun,
   stopBotRun,
   type HarvestRunInfo,
+  type PathRoute,
   type PathStep,
   type ViewerResource,
   type WorldView,
@@ -32,6 +33,10 @@ export const useBotStore = defineStore('bot', () => {
   const world = ref<number | null>(null)
   /** The generated route steps; null until generated, cleared whenever the inputs that shaped it change. */
   const path = ref<PathStep[] | null>(null)
+  /** The route's counts (feature 021), set atomically with `path` and cleared with it. */
+  const pathCounts = ref<Pick<PathRoute, 'step_count' | 'map_count' | 'resource_count'> | null>(
+    null,
+  )
   /** Last failed run poll (raw error); the mounted view toasts it and clears it. */
   const pollError = ref<unknown>(null)
 
@@ -100,6 +105,7 @@ export const useBotStore = defineStore('bot', () => {
     job.value = next
     selected.value = []
     path.value = null
+    pathCounts.value = null
     await loadResources()
   }
 
@@ -107,6 +113,7 @@ export const useBotStore = defineStore('bot', () => {
   function setWorld(next: number | null) {
     world.value = next
     path.value = null
+    pathCounts.value = null
   }
 
   /** Toggle one resource; any change invalidates the generated path. */
@@ -115,6 +122,7 @@ export const useBotStore = defineStore('bot', () => {
     if (checked === true) next.push(itemId)
     selected.value = next
     path.value = null
+    pathCounts.value = null
   }
 
   /** Generate the route for the zone + selection; errors propagate to the caller. */
@@ -127,6 +135,11 @@ export const useBotStore = defineStore('bot', () => {
     // inputs — drop the late route instead of resurrecting a stale path.
     if (world.value !== reqWorld || selected.value.join(',') !== reqSelection.join(',')) return
     path.value = route.maps
+    pathCounts.value = {
+      step_count: route.step_count,
+      map_count: route.map_count,
+      resource_count: route.resource_count,
+    }
   }
 
   /** Fetch the current run; polls while it stays active, stops on terminal states. */
@@ -157,6 +170,7 @@ export const useBotStore = defineStore('bot', () => {
     worlds,
     world,
     path,
+    pathCounts,
     pollError,
     loadJobs,
     loadWorlds,

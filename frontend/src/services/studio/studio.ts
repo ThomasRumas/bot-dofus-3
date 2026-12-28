@@ -95,12 +95,20 @@ export type PathStep = {
   pos_x: number
   pos_y: number
   item_ids: number[]
+  /** Planned harvest stop (optimizer waypoint); false = walk pass-through, which may still hold bonus resources. */
+  is_waypoint: boolean
   direction: PathDirection | null
 }
 
+/** The generated route: steps/maps/resources counts + the ordered steps. */
 export type PathRoute = {
   maps: PathStep[]
+  /** Distinct harvest waypoints (the ≤30 cap); walk pass-throughs/revisits excluded. */
+  step_count: number
+  /** Every route entry, transit maps included. */
   map_count: number
+  /** Harvest nodes (Σ dofus-maps counts) over the covered harvest maps. */
+  resource_count: number
 }
 
 export type Region = {

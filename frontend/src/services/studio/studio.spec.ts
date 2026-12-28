@@ -129,7 +129,7 @@ describe('studio service', () => {
   })
 
   it('posts the path generation with the world and the selected item ids', async () => {
-    const fetchMock = stubFetch(ok({ maps: [], map_count: 0 }))
+    const fetchMock = stubFetch(ok({ maps: [], step_count: 0, map_count: 0, resource_count: 0 }))
     await generatePath(3, [5, 6])
     expect(fetchMock).toHaveBeenCalledWith('/api/path', {
       headers: { 'Content-Type': 'application/json' },
@@ -141,8 +141,24 @@ describe('studio service', () => {
   it('posts the path-mode bot run with the steps and the global item ids', async () => {
     const fetchMock = stubFetch(ok({ state: 'running' }))
     const path = [
-      { map_id: 10, world_map: 1, pos_x: 2, pos_y: 3, item_ids: [5], direction: 'north' as const },
-      { map_id: 11, world_map: 1, pos_x: 2, pos_y: 2, item_ids: [5], direction: null },
+      {
+        map_id: 10,
+        world_map: 1,
+        pos_x: 2,
+        pos_y: 3,
+        item_ids: [5],
+        is_waypoint: true,
+        direction: 'north' as const,
+      },
+      {
+        map_id: 11,
+        world_map: 1,
+        pos_x: 2,
+        pos_y: 2,
+        item_ids: [5],
+        is_waypoint: false, // walk pass-through holding bonus resources
+        direction: null,
+      },
     ]
     await startPathBotRun(path, [5])
     expect(fetchMock).toHaveBeenCalledWith('/api/bot/runs', {

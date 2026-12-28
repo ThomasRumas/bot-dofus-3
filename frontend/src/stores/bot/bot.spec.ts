@@ -67,10 +67,24 @@ const step: PathStep = {
   pos_x: 2,
   pos_y: 3,
   item_ids: [5],
+  is_waypoint: true,
   direction: 'north',
 }
 
-const route: PathRoute = { maps: [step], map_count: 1 }
+const transit: PathStep = {
+  map_id: 11,
+  world_map: 1,
+  pos_x: 3,
+  pos_y: 3,
+  item_ids: [],
+  is_waypoint: false,
+  direction: null,
+}
+
+// Counts differ from the step list (1 step over 2 entries, 7 resources) so the
+// store tests prove the counts pass through from the response, not derived.
+const route: PathRoute = { maps: [step, transit], step_count: 1, map_count: 2, resource_count: 7 }
+const counts = { step_count: 1, map_count: 2, resource_count: 7 }
 
 describe('bot store', () => {
   beforeEach(() => {
@@ -110,6 +124,7 @@ describe('bot store', () => {
     const store = useBotStore()
     store.selected = [6]
     store.path = [step]
+    store.pathCounts = counts
 
     await store.setJob('Mineur')
 
@@ -117,6 +132,7 @@ describe('bot store', () => {
     expect(store.resources).toEqual([resource])
     expect(store.selected).toEqual([])
     expect(store.path).toBeNull()
+    expect(store.pathCounts).toBeNull()
   })
 
   it('setJob propagates resource-load errors to the caller', async () => {
@@ -129,24 +145,28 @@ describe('bot store', () => {
   it('setWorld drops the generated path', async () => {
     const store = useBotStore()
     store.path = [step]
+    store.pathCounts = counts
 
     store.setWorld(1)
 
     expect(store.world).toBe(1)
     expect(store.path).toBeNull()
+    expect(store.pathCounts).toBeNull()
   })
 
   it('toggleResource drops the generated path', () => {
     const store = useBotStore()
     store.path = [step]
+    store.pathCounts = counts
 
     store.toggleResource(5, true)
 
     expect(store.selected).toEqual([5])
     expect(store.path).toBeNull()
+    expect(store.pathCounts).toBeNull()
   })
 
-  it('generatePath posts the world + selection and stores the route', async () => {
+  it('generatePath posts the world + selection and stores the route + counts', async () => {
     generateMock.mockResolvedValue(route)
     const store = useBotStore()
     store.setWorld(1)
@@ -156,16 +176,18 @@ describe('bot store', () => {
 
     expect(generateMock).toHaveBeenCalledWith(1, [5, 6])
     expect(store.path).toEqual(route.maps)
+    expect(store.pathCounts).toEqual(counts)
   })
 
   it('generatePath propagates errors and keeps the path empty', async () => {
-    generateMock.mockRejectedValue(new Error('422: {"detail":"too long"}'))
+    generateMock.mockRejectedValue(new Error('422: {"detail":"no positions"}'))
     const store = useBotStore()
     store.setWorld(1)
     store.selected = [5]
 
     await expect(store.generatePath()).rejects.toThrow('422')
     expect(store.path).toBeNull()
+    expect(store.pathCounts).toBeNull()
   })
 
   it('generatePath does nothing without a zone or a selection', async () => {
@@ -195,6 +217,7 @@ describe('bot store', () => {
     await generating
 
     expect(store.path).toBeNull() // the late world-1 route must not resurrect
+    expect(store.pathCounts).toBeNull()
   })
 
   it('startPath posts the path + selection and begins polling', async () => {

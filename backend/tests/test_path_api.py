@@ -1,11 +1,12 @@
-"""Tests for the path-generation API (feature 015).
+"""Tests for the path-generation API (features 015 + 021).
 
 Two layers: unit tests drive ``generate_route`` directly over in-memory
 fixtures — including hop-quality comparisons against brute-force optima — and
 contract tests drive ``POST /api/path`` through the production entry point
 (``build_studio_app`` + TestClient). The real-data tests pin position→map
-resolution, route validity and the rejections against the local dofus-maps /
-SQLite cache when present (``data/`` is gitignored — they skip elsewhere).
+resolution, route validity and the always-answer behavior (≤30 harvest steps,
+yield-first subsets) against the local dofus-maps / SQLite cache when present
+(``data/`` is gitignored — they skip elsewhere).
 """
 
 from __future__ import annotations
@@ -22,13 +23,14 @@ from fastapi.testclient import TestClient
 from hypothesis import given, seed
 from hypothesis import strategies as st
 
-from bot_dofus_3.application.pathing import MAX_ROUTE_MAPS, generate_route
+from bot_dofus_3.application.pathing import MAX_ROUTE_STEPS, generate_route
 from bot_dofus_3.application.ports import DofusMaps, StudioStore
 from bot_dofus_3.bootstrap import StudioConfig, build_studio_app
-from bot_dofus_3.domain.errors import NoHarvestPositions, RouteTooLong, UnreachableMaps
+from bot_dofus_3.domain.errors import NoHarvestPositions
 from bot_dofus_3.domain.movement import Direction
 from bot_dofus_3.infrastructure.dofus_maps import DofusMapsLoader
 from bot_dofus_3.infrastructure.studio_store import SqliteStudioStore
+from bot_dofus_3.presentation.http.schemas import PathRunStartRequest
 
 _DIRECTION_BY_DELTA = {(1, 0): "east", (-1, 0): "west", (0, 1): "south", (0, -1): "north"}
 
@@ -71,8 +73,15 @@ def _rows(*specs: tuple[int, int, int]) -> list[dict[str, Any]]:
 
 
 def _harvest(*specs: tuple[int, int, int]) -> dict[int, list[dict[str, Any]]]:
-    """harvest positions of world 1: (x, y, itemId)."""
+    """harvest positions of world 1: (x, y, itemId), count 1 each."""
     return {1: [{"x": x, "y": y, "itemId": item, "count": 1} for x, y, item in specs]}
+
+
+def _harvest_counted(*specs: tuple[int, int, int, int]) -> dict[int, list[dict[str, Any]]]:
+    """harvest positions of world 1: (x, y, itemId, count)."""
+    return {
+        1: [{"x": x, "y": y, "itemId": item, "count": count} for x, y, item, count in specs]
+    }
 
 
 def _scroll(source: int, **edges: int) -> dict[str, Any]:
@@ -224,10 +233,13 @@ def test_single_target_route() -> None:
                 "pos_x": 0,
                 "pos_y": 0,
                 "item_ids": [500],
+                "is_waypoint": True,
                 "direction": None,
             }
         ],
+        "step_count": 1,
         "map_count": 1,
+        "resource_count": 1,
     }
 
 
@@ -286,30 +298,120 @@ def test_no_harvest_positions_rejects() -> None:
         _generate(rows, _harvest((50, 50, 500)), [500])
 
 
-def test_unreachable_targets_reject() -> None:
-    # Two components: (0,0)-(1,0) and (5,5)-(6,5); one target in each.
+def test_disconnected_selection_routes_the_best_component() -> None:
+    # Two components: (0,0)-(1,0) and (5,5)-(6,5); one target in each. The
+    # value-3 target's component wins and the unreachable target drops out
+    # (feature 015 rejected this with UnreachableMaps).
     rows = _rows((10, 0, 0), (11, 1, 0), (20, 5, 5), (21, 6, 5))
-    with pytest.raises(UnreachableMaps) as excinfo:
-        _generate(rows, _harvest((0, 0, 500), (5, 5, 500)), [500])
-    assert "unreachable" in str(excinfo.value)
+    route = _generate(rows, _harvest_counted((0, 0, 500, 1), (5, 5, 500, 3)), [500])
+    assert [m["map_id"] for m in route["maps"]] == [20]
+    assert route["step_count"] == 1
+    assert route["resource_count"] == 3
+    # Equal values: the lowest component id (lowest target id) wins.
+    tie = _generate(rows, _harvest_counted((0, 0, 500, 2), (5, 5, 500, 2)), [500])
+    assert [m["map_id"] for m in tie["maps"]] == [10]
 
 
-def test_too_long_lower_bound_when_targets_exceed_cap() -> None:
-    rows = _rows(*[(100 + i, i, 0) for i in range(MAX_ROUTE_MAPS + 1)])
-    harvest = _harvest(*[(i, 0, 500) for i in range(MAX_ROUTE_MAPS + 1)])
-    with pytest.raises(RouteTooLong) as excinfo:
-        _generate(rows, harvest, [500])
-    message = str(excinfo.value)
-    assert f"needs {MAX_ROUTE_MAPS + 1} maps, max {MAX_ROUTE_MAPS}" in message
-    assert "narrow your resources or zone" in message
+def test_over_cap_selection_keeps_the_top_value_maps() -> None:
+    # 35 collinear maps with distinct node counts (map 100+i holds count
+    # i+1): the top 30 by count win. The count-5 map 134 — the WORST by id
+    # order alone — is kept: value beats id. Feature 015 rejected this with
+    # RouteTooLong.
+    rows = _rows(*[(100 + i, i, 0) for i in range(35)])
+    harvest = _harvest_counted(*[(i, 0, 500, i + 1) for i in range(35)])
+    route = _generate(rows, harvest, [500])
+    covered = {m["map_id"] for m in route["maps"] if m["item_ids"]}
+    assert route["step_count"] == MAX_ROUTE_STEPS == 30
+    assert covered == set(range(105, 135))  # counts 6..35, the top 30
+    assert 134 in covered
+    assert route["resource_count"] == sum(range(6, 36))
+    assert route == _generate(rows, harvest, [500])  # determinism
 
 
-def test_too_long_computed_walk_when_transit_breaches_cap() -> None:
-    # Two targets 60 hops apart: the target count is fine, the walk is not.
+def test_transit_maps_are_not_capped() -> None:
+    # Two targets 60 hops apart: the walk needs 61 entries — valid now (the
+    # cap counts harvest steps, not route entries; feature 015 rejected this).
     rows = _rows(*[(100 + i, i, 0) for i in range(61)])
-    with pytest.raises(RouteTooLong) as excinfo:
-        _generate(rows, _harvest((0, 0, 500), (60, 0, 500)), [500])
-    assert "needs 61 maps, max 50" in str(excinfo.value)
+    route = _generate(rows, _harvest((0, 0, 500), (60, 0, 500)), [500])
+    assert route["step_count"] == 2
+    assert route["map_count"] == 61 == len(route["maps"])
+    assert route["resource_count"] == 2
+
+
+def test_node_counts_sum_selected_rows_per_map() -> None:
+    # A map's node value = Σ counts of ALL selected rows resolving to it
+    # (several items, several rows of one item); unselected rows are ignored.
+    rows = _rows((10, 0, 0), (11, 1, 0))
+    harvest = {
+        1: [
+            {"x": 0, "y": 0, "itemId": 500, "count": 3},
+            {"x": 0, "y": 0, "itemId": 500, "count": 2},
+            {"x": 0, "y": 0, "itemId": 501, "count": 4},
+            {"x": 0, "y": 0, "itemId": 498, "count": 99},  # unselected
+            {"x": 1, "y": 0, "itemId": 500, "count": 1},
+        ]
+    }
+    route = _generate(rows, harvest, [500, 501])
+    by_id = {m["map_id"]: m for m in route["maps"]}
+    assert by_id[10]["item_ids"] == [500, 501]
+    assert route["step_count"] == 2
+    assert route["resource_count"] == 3 + 2 + 4 + 1
+
+
+def test_revisited_harvest_map_counts_once() -> None:
+    # Star: hub (0,0) + three leaves, ALL harvest maps. The hop-optimal walk
+    # passes the hub again; the counts stay plan-scoped (D1) — the hub counts
+    # once — while map_count counts every entry.
+    rows = _rows((1, 0, 0), (2, 1, 0), (3, -1, 0), (4, 0, 1))
+    route = _generate(
+        rows, _harvest((0, 0, 500), (1, 0, 500), (-1, 0, 500), (0, 1, 500)), [500]
+    )
+    ids = [m["map_id"] for m in route["maps"]]
+    assert ids.count(1) >= 2  # the hub is revisited as transit
+    assert route["step_count"] == 4
+    assert route["map_count"] == len(ids) > route["step_count"]
+    assert route["resource_count"] == 4
+
+
+def test_subset_route_marks_planned_waypoints() -> None:
+    # AC-a (feature 022): 35 collinear targets; map 117 (position 17) holds
+    # count 1, the other 34 hold count 2. The value-maximizing 30-subset spans
+    # positions 0..16 + 18..30, so the walk MUST cross dropped map 117 — the
+    # only connection. Its entry keeps item_ids (bonus harvest) but carries
+    # is_waypoint=False: the route holds 30 planned waypoints over 31 distinct
+    # selected maps and now passes the D2 run boundary (feature 021 rejected
+    # it there: 31 distinct harvest maps > 30).
+    rows = _rows(*[(100 + i, i, 0) for i in range(35)])
+    harvest = _harvest_counted(*[(i, 0, 500, 1 if i == 17 else 2) for i in range(35)])
+    route = _generate(rows, harvest, [500])
+    flagged = {m["map_id"] for m in route["maps"] if m["is_waypoint"]}
+    selected = {m["map_id"] for m in route["maps"] if m["item_ids"]}
+    assert route["step_count"] == MAX_ROUTE_STEPS == 30
+    assert route["map_count"] == 31  # positions 0..30, no transit beyond
+    assert route["resource_count"] == 60  # plan-scoped: the bonus 117 node excluded
+    assert len(selected) == 31  # the 30 waypoints + the dropped straddle map
+    assert 117 in selected and 117 not in flagged
+    assert flagged == selected - {117}
+    assert route["step_count"] == len(flagged)  # counts stay waypoint-consistent
+    PathRunStartRequest.model_validate({"path": route["maps"]})  # launches
+
+
+def test_boundary_ties_resolve_toward_the_shorter_walk() -> None:
+    # 31 collinear targets (positions 0..30), all node value 1 — every map is
+    # a boundary tie. The id-ordered cut keeps the far-end map 100 (position
+    # 30) and drops map 229 (position 29); swapping 229 in for the far end
+    # shortens the span 30 -> 29, so the walk-shortening swap lands (D3):
+    # the route covers positions 0..29 and never visits 100.
+    rows = _rows((100, 30, 0), *[(200 + i, i, 0) for i in range(30)])
+    harvest = _harvest_counted(*[(p, 0, 500, 1) for p in range(31)])
+    route = _generate(rows, harvest, [500])
+    covered = {m["map_id"] for m in route["maps"] if m["item_ids"]}
+    assert route["step_count"] == MAX_ROUTE_STEPS
+    assert covered == set(range(200, 230))  # positions 0..29, the shorter window
+    assert 100 not in covered
+    assert route["resource_count"] == 30
+    assert route["map_count"] == 30  # the monotonic walk, one entry per map
+    assert route == _generate(rows, harvest, [500])  # determinism
 
 
 def test_determinism_and_item_order_irrelevance() -> None:
@@ -406,19 +508,36 @@ def test_property_route_invariants_on_random_worlds(world) -> None:
     rows, harvest, items = world
     try:
         route = _generate(rows, harvest, items)
-    except (NoHarvestPositions, RouteTooLong, UnreachableMaps):
-        return  # documented rejections; the invariants apply to produced routes
+    except NoHarvestPositions:
+        return  # the only rejection left (feature 021); invariants apply to routes
     assert route == _generate(rows, harvest, items)  # determinism
-    assert route["map_count"] == len(route["maps"]) <= MAX_ROUTE_MAPS
+    assert 1 <= route["step_count"] <= MAX_ROUTE_STEPS
+    assert route["map_count"] == len(route["maps"])
     id_by_coord: dict[tuple[int, int], int] = {}
     for r in sorted(rows, key=lambda r: r["map_id"]):
         id_by_coord.setdefault((r["pos_x"], r["pos_y"]), r["map_id"])
     targets = {id_by_coord[(p["x"], p["y"])] for p in harvest[1]}
-    assert targets <= {m["map_id"] for m in route["maps"]}  # coverage
+    # A fitting single-component selection is never pruned (AC-2).
+    if len(targets) <= MAX_ROUTE_STEPS and _one_component(targets, rows):
+        assert targets <= {m["map_id"] for m in route["maps"]}
     for a, b in pairwise(route["maps"]):
         assert abs(a["pos_x"] - b["pos_x"]) + abs(a["pos_y"] - b["pos_y"]) == 1
         assert a["direction"] == _expected_direction(a, b)
     assert route["maps"][-1]["direction"] is None
+
+
+def _one_component(targets: set[int], rows: list[dict[str, Any]]) -> bool:
+    """All targets reachable from each other over coordinate adjacency."""
+    coord = {r["map_id"]: (r["pos_x"], r["pos_y"]) for r in rows}
+    seen = {min(targets)}
+    stack = [min(targets)]
+    while stack:
+        x, y = coord[stack.pop()]
+        for m, (mx, my) in coord.items():
+            if m not in seen and abs(mx - x) + abs(my - y) == 1:
+                seen.add(m)
+                stack.append(m)
+    return targets <= seen
 
 
 # --------------------------------------------------------- contract tests
@@ -482,8 +601,10 @@ def test_path_endpoint_returns_ordered_route(tmp_path: Path) -> None:
     response = client.post("/api/path", json={"world": 1, "item_ids": [500]})
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == {"maps", "map_count"}
+    assert set(body) == {"maps", "step_count", "map_count", "resource_count"}
     assert body["map_count"] == 3 == len(body["maps"])
+    assert body["step_count"] == 2  # maps 10 and 12 hold the resource; 11 is transit
+    assert body["resource_count"] == 2
     assert body["maps"] == [
         {
             "map_id": 10,
@@ -491,6 +612,7 @@ def test_path_endpoint_returns_ordered_route(tmp_path: Path) -> None:
             "pos_x": 0,
             "pos_y": 0,
             "item_ids": [500],
+            "is_waypoint": True,
             "direction": "east",
         },
         {
@@ -499,6 +621,7 @@ def test_path_endpoint_returns_ordered_route(tmp_path: Path) -> None:
             "pos_x": 1,
             "pos_y": 0,
             "item_ids": [],
+            "is_waypoint": False,
             "direction": "south",
         },
         {
@@ -507,6 +630,7 @@ def test_path_endpoint_returns_ordered_route(tmp_path: Path) -> None:
             "pos_x": 1,
             "pos_y": 1,
             "item_ids": [500],
+            "is_waypoint": True,
             "direction": None,
         },
     ]
@@ -564,30 +688,38 @@ def test_path_endpoint_no_positions_is_422(tmp_path: Path) -> None:
     assert "world 2" in response.json()["detail"]
 
 
-def test_path_endpoint_too_long_is_422(tmp_path: Path) -> None:
+def test_path_endpoint_transit_heavy_route_is_200(tmp_path: Path) -> None:
+    # Two targets 60 hops apart: the walk needs 61 entries. The cap counts
+    # harvest steps, not route entries — always an answer (feature 021; feature
+    # 015 rejected this with RouteTooLong).
     client = _client(
         tmp_path,
         rows=[(100 + i, i, 0) for i in range(61)],
         harvest_by_world={"1": [[0, 0, 500, 1, 0], [60, 0, 500, 1, 0]]},
     )
     response = client.post("/api/path", json={"world": 1, "item_ids": [500]})
-    assert response.status_code == 422
-    assert response.json()["detail"] == (
-        "covering the selection needs 61 maps, max 50 — narrow your resources or zone"
-    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["step_count"] == 2
+    assert body["map_count"] == 61 == len(body["maps"])
+    assert body["resource_count"] == 2
 
 
-def test_path_endpoint_unreachable_is_422(tmp_path: Path) -> None:
+def test_path_endpoint_disconnected_selection_is_200(tmp_path: Path) -> None:
+    # Two components, one target each, equal node values: the lowest component
+    # id wins and the other target drops out silently (feature 015 rejected
+    # this with UnreachableMaps).
     client = _client(
         tmp_path,
         rows=[(10, 0, 0), (11, 1, 0), (20, 5, 5), (21, 6, 5)],
         harvest_by_world={"1": [[0, 0, 500, 1, 0], [5, 5, 500, 1, 0]]},
     )
     response = client.post("/api/path", json={"world": 1, "item_ids": [500]})
-    assert response.status_code == 422
-    assert response.json()["detail"] == (
-        "some target maps are unreachable from each other in world 1"
-    )
+    assert response.status_code == 200
+    body = response.json()
+    assert [m["map_id"] for m in body["maps"]] == [10]
+    assert body["step_count"] == 1
+    assert body["resource_count"] == 1
 
 
 # ------------------------------------------------------------- real data
@@ -624,10 +756,13 @@ def test_real_db_single_position_route() -> None:
             "pos_x": 10,
             "pos_y": -19,
             "item_ids": [444],
+            "is_waypoint": True,
             "direction": None,
         }
     ]
     assert route["map_count"] == 1
+    assert route["step_count"] == 1
+    assert route["resource_count"] == 1
 
 
 @needs_real_data
@@ -639,6 +774,8 @@ def test_real_db_duplicate_coordinate_resolves_to_lowest_map_id() -> None:
     route = generate_route(store, maps, 1, [7032])
     ids = {m["map_id"] for m in route["maps"]}
     assert route["map_count"] == 21
+    assert route["step_count"] == 13
+    assert route["resource_count"] == 42
     assert 205260292 in ids
     assert not ids & {207619084, 207620108, 207621132, 209456132}
 
@@ -650,6 +787,8 @@ def test_real_db_route_is_adjacent_deterministic_and_covers_targets() -> None:
     store, maps = _real_store_and_maps()
     route = generate_route(store, maps, 1, [16454])
     assert route["map_count"] == 14
+    assert route["step_count"] == 8
+    assert route["resource_count"] == 97
     targets = {156683, 157192, 157193, 157194, 157703, 157704, 159235, 159236}
     assert targets <= {m["map_id"] for m in route["maps"]}
     assert all(m["item_ids"] in ([], [16454]) for m in route["maps"])
@@ -692,19 +831,49 @@ def test_real_db_route_is_adjacent_deterministic_and_covers_targets() -> None:
 
 
 @needs_real_data
-def test_real_db_disconnected_selection_is_rejected() -> None:
+def test_real_db_disconnected_selection_routes_best_component() -> None:
     # Items 313/442/444 hold positions in different world-1 graph components.
+    # Feature 015 rejected this with UnreachableMaps; feature 021 always
+    # answers with the best component's maps (pinned against the local cache).
     store, maps = _real_store_and_maps()
-    with pytest.raises(UnreachableMaps):
-        generate_route(store, maps, 1, [313, 442, 444])
+    route = generate_route(store, maps, 1, [313, 442, 444])
+    assert route["step_count"] == 3
+    assert route["map_count"] == 7
+    assert route["resource_count"] == 7
+    assert route == generate_route(store, maps, 1, [313, 442, 444])  # determinism
 
 
 @needs_real_data
-def test_real_db_over_cap_selection_is_rejected() -> None:
-    # Item 289 (Blé) covers far more than the cap in world 1.
+def test_real_db_over_cap_selection_is_subset_not_rejected() -> None:
+    # Item 289 (Blé) resolves to 73 maps in world 1 — far beyond the cap.
+    # Feature 015 rejected this with RouteTooLong; feature 021 keeps the
+    # best component's ≤30 harvest steps (pinned against the local cache).
     store, maps = _real_store_and_maps()
-    with pytest.raises(RouteTooLong) as excinfo:
-        generate_route(store, maps, 1, [289])
-    assert str(excinfo.value) == (
-        "covering the selection needs 73 maps, max 50 — narrow your resources or zone"
-    )
+    route = generate_route(store, maps, 1, [289])
+    assert route["step_count"] == MAX_ROUTE_STEPS == 30
+    assert route["map_count"] == 148
+    assert route["resource_count"] == 370
+    # AC-a (feature 022): the walk crosses 4 dropped selected maps — they
+    # keep item_ids (bonus harvest) but carry is_waypoint=False, so the route
+    # holds 30 planned waypoints over 34 distinct selected maps and launches
+    # at the D2 boundary (feature 021 rejected it there: 34 > 30 → 422).
+    flagged = {m["map_id"] for m in route["maps"] if m["is_waypoint"]}
+    selected = {m["map_id"] for m in route["maps"] if m["item_ids"]}
+    assert len(flagged) == 30 and len(selected) == 34
+    assert route["step_count"] == len(flagged)
+    PathRunStartRequest.model_validate({"path": route["maps"]})  # launches
+    assert route == generate_route(store, maps, 1, [289])  # determinism
+
+
+@needs_real_data
+def test_real_db_ortie_world2_is_capped_subset() -> None:
+    # Item 421 (Ortie) world 2: 39 positions resolving to 39 maps with node
+    # counts {5:1, 4:1, 3:8, 2:16, 1:13} (Σ 78) in one component — over the
+    # cap, so the top 30 by value are kept (Σ 69; the count-1 boundary tie is
+    # walk-refined but value-total is tie-independent).
+    store, maps = _real_store_and_maps()
+    route = generate_route(store, maps, 2, [421])
+    assert route["step_count"] == MAX_ROUTE_STEPS == 30
+    assert route["map_count"] == 36
+    assert route["resource_count"] == 69
+    assert route == generate_route(store, maps, 2, [421])  # determinism

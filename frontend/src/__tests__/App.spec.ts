@@ -58,7 +58,9 @@ vi.mock('@/services/studio/studio', () => ({
   stopBotRun: vi.fn<() => Promise<Record<string, unknown>>>(async () => ({})),
   generatePath: vi.fn<() => Promise<Record<string, unknown>>>(async () => ({
     maps: [],
+    step_count: 0,
     map_count: 0,
+    resource_count: 0,
   })),
   startPathBotRun: vi.fn<() => Promise<Record<string, unknown>>>(async () => ({})),
 }))

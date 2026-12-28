@@ -10,10 +10,10 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from bot_dofus_3.application.path_run import PathRunStep
-from bot_dofus_3.application.pathing import MAX_ROUTE_MAPS
+from bot_dofus_3.application.pathing import MAX_ROUTE_STEPS
 from bot_dofus_3.domain.movement import Direction
 
 __all__ = [
@@ -238,6 +238,10 @@ class PathStep(BaseModel):
 
     ``direction`` is the move that reaches the NEXT entry (null on the last);
     ``item_ids`` lists the selected resources the map holds ([] for transit).
+    ``is_waypoint`` marks the optimizer's planned stops (feature 022): a walk
+    pass-through of a dropped selected map keeps ``item_ids`` (bonus harvest)
+    but is not a waypoint. It defaults to True, so hand-crafted paths keep
+    counting every harvest entry (the feature 021 behavior).
     The literals mirror :class:`~bot_dofus_3.domain.movement.Direction` values.
     """
 
@@ -246,6 +250,7 @@ class PathStep(BaseModel):
     pos_x: int
     pos_y: int
     item_ids: list[int]
+    is_waypoint: bool = True
     direction: Literal["north", "south", "east", "west"] | None
 
 
@@ -257,15 +262,24 @@ class PathRunStartRequest(BaseModel):
     (Q6a). The path is ephemeral: generated for preview, sent with the launch,
     not persisted. ``item_ids`` gates every map's harvest (cells whose discovered
     resource is selected); omitted or null harvests every discovered resource. An
-    empty path or more than ``MAX_ROUTE_MAPS`` steps is a client mistake: the
-    ``Annotated`` bounds reject both with a 422. ``extra="forbid"`` keeps this
+    empty path, or more than ``MAX_ROUTE_STEPS`` planned waypoints (feature 022:
+    the cap counts ``is_waypoint`` harvest entries — walk pass-throughs of
+    dropped selected maps are bonus harvest, not planned stops), is a client
+    mistake: the bounds reject both with a 422. ``extra="forbid"`` keeps this
     mode exclusive with :class:`HarvestRunStartRequest`.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    path: Annotated[list[PathStep], Field(min_length=1, max_length=MAX_ROUTE_MAPS)]
+    path: Annotated[list[PathStep], Field(min_length=1)]
     item_ids: Annotated[list[int] | None, Field(min_length=1)] = None
+
+    @model_validator(mode="after")
+    def _harvest_steps_within_cap(self) -> PathRunStartRequest:
+        steps = {step.map_id for step in self.path if step.is_waypoint and step.item_ids}
+        if len(steps) > MAX_ROUTE_STEPS:
+            raise ValueError(f"path holds {len(steps)} harvest steps, max {MAX_ROUTE_STEPS}")
+        return self
 
     def to_domain(self) -> list[PathRunStep]:
         """The path as application steps — the explicit boundary mapping.
@@ -288,7 +302,16 @@ class PathRunStartRequest(BaseModel):
 
 
 class PathRoute(BaseModel):
-    """The ordered route: every selected-resource map, adjacent steps, capped."""
+    """The ordered route: ≤``MAX_ROUTE_STEPS`` harvest steps, adjacent entries.
+
+    ``step_count`` counts the planned harvest steps (waypoints) and
+    ``resource_count`` their harvest nodes — a walk pass-through of another
+    selected map stays visible in ``maps`` (``is_waypoint=False``, bonus
+    harvest) but is not counted, and a revisited map counts once; ``map_count``
+    counts every route entry, transit included.
+    """
 
     maps: list[PathStep]
+    step_count: int
     map_count: int
+    resource_count: int

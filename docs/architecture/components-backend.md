@@ -79,7 +79,7 @@ Solid arrows are direct dependencies; dashed arrows are wiring/implementation. `
 
 | Module | Responsibility |
 | --- | --- |
-| `app.py` | `create_app`: mounts the five routers, translates domain errors to HTTP **once** (404 `MapNotFound`, 400 `CellGfxNotFound`, 409 `RunAlreadyActive`/`NoActiveRun`, 422 `NoHarvestPositions`/`RouteTooLong`/`UnreachableMaps`), mounts `/maps` icons and the SPA with fallback. |
+| `app.py` | `create_app`: mounts the five routers, translates domain errors to HTTP **once** (404 `MapNotFound`, 400 `CellGfxNotFound`, 409 `RunAlreadyActive`/`NoActiveRun`, 422 `NoHarvestPositions`), mounts `/maps` icons and the SPA with fallback. |
 | `dependencies.py` | `Annotated` aliases (`StudioStoreDep`, `DofusMapsDep`, `RunControlDep`) reading the ports from `app.state`. |
 | `routes/bot.py` | `POST /api/bot/runs` (union body: single-map or path), `GET /api/bot/runs/current`, `POST /api/bot/runs/stop`. |
 | `routes/path.py` | `POST /api/path`: generate the ordered route for a world + resources. |
@@ -95,7 +95,7 @@ Solid arrows are direct dependencies; dashed arrows are wiring/implementation. `
 | `runs.py` | `HarvestRunController`: thread-safe, one run at a time; spawns a daemon worker per run; cooperative stop via an event; `RunInfo` state machine (`idle/running/stopping/stopped/completed/error`); path progress reporting. `HarvestRunControl` is the protocol the API exposes. |
 | `harvest.py` | `HarvestRunner.run()`: the per-map discovery-and-harvest pass (see [harvest-loop](../harvest-loop.md)); `sweep_resource()`: targeted per-resource sweep. All side effects injectable. |
 | `path_run.py` | `PathRunner.run()`: replays ordered steps — per-map harvest + one cardinal hotkey move + random 3–10 s delay (not interruptible). |
-| `pathing.py` | `generate_route`: harvest positions → maps, BFS connectivity, graph-median start, nearest-neighbour order, 2-opt improvement, walk with transit maps; `MAX_ROUTE_MAPS = 50` cap. |
+| `pathing.py` | `generate_route`: harvest positions → maps + node values, component grouping, ≤30-step yield-first subset when over cap or disconnected, graph-median start, nearest-neighbour order, 2-opt improvement, walk with transit maps; `MAX_ROUTE_STEPS = 30` cap (waypoints; transit uncapped). |
 | `studio.py` | Studio use cases: dashboard rows, review lookups, viewer data, `associate_cell` / `reject_association`. Domain failures are raised here, never as HTTP errors. |
 | `ports.py` | Port protocols: `StudioStore`, `DofusMaps`, `ResourceStore`, `HarvestClient`, `MoveClient`, `SmokeClient`, `LoggerLike` — structural types the adapters satisfy. |
 | `farm.py`, `smoke.py` | Config-driven farm loop (features 013/014) and CLI smoke-test runner (feature 011). **Not wired to the studio API** — only tests reference them; the API drives `HarvestRunner`/`PathRunner` exclusively. |
