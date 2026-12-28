@@ -12,6 +12,7 @@ from bot_dofus_3.application.studio import (
 from bot_dofus_3.presentation.http.dependencies import DofusMapsDep, StudioStoreDep
 from bot_dofus_3.presentation.http.routes import create_api_router
 from bot_dofus_3.presentation.http.schemas import (
+    ErrorResponse,
     HarvestPosition,
     MapAt,
     ViewerResource,
@@ -31,7 +32,7 @@ def viewer_harvest(world: int, maps: DofusMapsDep) -> list[HarvestPosition]:
     return [HarvestPosition.model_validate(p) for p in get_harvest_positions(maps, world)]
 
 
-@router.get("/map-at")
+@router.get("/map-at", responses={404: {"model": ErrorResponse}})
 def viewer_map_at(world: int, x: int, y: int, store: StudioStoreDep) -> MapAt:
     return MapAt.model_validate(get_map_at(store, world, x, y))
 

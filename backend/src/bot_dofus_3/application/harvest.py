@@ -24,9 +24,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image
-
-from bot_dofus_3.application.ports import HarvestClient, LoggerLike, ResourceStore
+from bot_dofus_3.application.ports import (
+    CapturedFrame,
+    HarvestClient,
+    LoggerLike,
+    ResourceStore,
+)
 from bot_dofus_3.domain.grid import DofusGridMapper
 from bot_dofus_3.domain.tooltip import classify_tooltip, normalize_name
 
@@ -72,7 +75,7 @@ class HarvestRunner:
         self,
         *,
         client: HarvestClient,
-        capture: Callable[[], Image.Image],
+        capture: Callable[[], CapturedFrame],
         db: ResourceStore,
         config: HarvestConfig,
         ocr: Callable[..., str],
@@ -82,7 +85,7 @@ class HarvestRunner:
         grid: DofusGridMapper | None = None,
         # None (default) disables detection: the detector false-positived and wedged the
         # stop loop (user 2026-12-21); the seam stays for the re-wire.
-        combat_detect: Callable[[Image.Image], bool] | None = None,
+        combat_detect: Callable[[CapturedFrame], bool] | None = None,
         combat_wait: Callable[[], None] | None = None,
         # Debug-only: crops the hovered tooltip box in _save_debug; None saves the full frame.
         tooltip_box: Callable[..., tuple[int, int, int, int] | None] | None = None,
@@ -132,7 +135,7 @@ class HarvestRunner:
                     names.add(normalize_name(name))
         return names
 
-    def _hover(self, x: int, y: int) -> tuple[str, Image.Image]:
+    def _hover(self, x: int, y: int) -> tuple[str, CapturedFrame]:
         """Hover, capture and OCR a point; return ``(normalized_text, image)``."""
         self._client.hover(x, y)
         self._sleep(self._config.hover_wait)
@@ -144,7 +147,7 @@ class HarvestRunner:
             self._save_debug(image, x, y)
         return normalized, image
 
-    def _pause_on_combat(self, image: Image.Image) -> bool:
+    def _pause_on_combat(self, image: CapturedFrame) -> bool:
         """Pause and wait for the user when a fight (red/blue cells) is on screen.
 
         No detector wired (the default) -> never pauses.
@@ -282,7 +285,7 @@ class HarvestRunner:
         self._log(f"Sweep resource {item_id}: {harvested}/{available} harvested over {len(target)} cells")
         return {"available": available, "harvested": harvested}
 
-    def _save_frame(self, image: Image.Image, label: str) -> None:
+    def _save_frame(self, image: CapturedFrame, label: str) -> None:
         """Save the full captured window frame to ``debug_dir`` (debug calibration)."""
         if self._config.debug_dir is None:
             return
@@ -292,7 +295,7 @@ class HarvestRunner:
         image.save(path)
         self._log(f"saved frame {path}")
 
-    def _save_debug(self, image: Image.Image, x: int, y: int) -> None:
+    def _save_debug(self, image: CapturedFrame, x: int, y: int) -> None:
         """Write the hovered tooltip box and the hovered region to ``debug_dir``.
 
         The region crop is centred on the click point ``(x, y)`` so the

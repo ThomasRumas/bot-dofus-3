@@ -288,7 +288,13 @@ class SqliteStudioStore:
         """The dofus-maps resource whitelist, when the cache is present."""
         if self._resources_path is None or not self._resources_path.exists():
             return None
-        return {int(r["id"]) for r in json.loads(self._resources_path.read_text())}
+        items: set[int] = set()
+        for row in json.loads(self._resources_path.read_text()):
+            try:
+                items.add(int(row["id"]))
+            except (KeyError, TypeError, ValueError):
+                continue  # a malformed whitelist row cannot validate anything
+        return items
 
     def _mapping_row(self, gfx_id: int) -> dict[str, Any] | None:
         """The studio's view of one gfx mapping; None before the pipeline tables exist."""

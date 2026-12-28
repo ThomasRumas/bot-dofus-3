@@ -724,7 +724,7 @@ def test_path_endpoint_disconnected_selection_is_200(tmp_path: Path) -> None:
 
 # ------------------------------------------------------------- real data
 
-REPO_DATA = Path(__file__).resolve().parents[2] / "data"
+REPO_DATA = Path(__file__).resolve().parents[5] / "data"
 REAL_DB = REPO_DATA / "map_resources.sqlite"
 REAL_HARVEST = REPO_DATA / "dofus_maps_harvest.json"
 needs_real_data = pytest.mark.skipif(

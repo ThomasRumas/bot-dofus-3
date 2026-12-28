@@ -19,7 +19,7 @@ from bot_dofus_3.domain.movement import Direction
 __all__ = ["FarmConfig", "FarmMap", "FarmRunner", "FarmStep", "load_farm_config"]
 
 
-@dataclass
+@dataclass(frozen=True)
 class FarmMap:
     """A Dofus map coordinate (x, y)."""
 
@@ -27,7 +27,7 @@ class FarmMap:
     y: int
 
 
-@dataclass
+@dataclass(frozen=True)
 class FarmStep:
     """Move in a direction to reach the map at (x, y)."""
 
@@ -35,7 +35,7 @@ class FarmStep:
     direction: Direction
 
 
-@dataclass
+@dataclass(frozen=True)
 class FarmConfig:
     """A farming loop definition."""
 
@@ -49,6 +49,8 @@ class FarmConfig:
 def load_farm_config(path: str | Path) -> FarmConfig:
     """Load a FarmConfig from a JSON file matching the documented shape."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("farm config must be a JSON object")
 
     name = data.get("name", "Farm loop")
     if "name" in data and not isinstance(name, str):
@@ -64,7 +66,10 @@ def load_farm_config(path: str | Path) -> FarmConfig:
     start_map = start_data["map"]
     if "x" not in start_map or "y" not in start_map:
         raise ValueError("farm config 'start.map' must have x and y")
-    start = FarmMap(x=int(start_map["x"]), y=int(start_map["y"]))
+    try:
+        start = FarmMap(x=int(start_map["x"]), y=int(start_map["y"]))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("farm config 'start.map' x and y must be numeric") from exc
 
     path_data = data.get("path")
     if not isinstance(path_data, list) or not path_data:
@@ -83,6 +88,8 @@ def load_farm_config(path: str | Path) -> FarmConfig:
         if "x" not in step_map or "y" not in step_map:
             raise ValueError(f"farm config path[{i}].map must have x and y")
         direction_raw = step["direction"]
+        if not isinstance(direction_raw, str):
+            raise ValueError(f"farm config path[{i}] direction must be a string")
         try:
             direction = Direction(direction_raw.lower())
         except ValueError as exc:
@@ -90,9 +97,11 @@ def load_farm_config(path: str | Path) -> FarmConfig:
                 f"farm config path[{i}] direction {direction_raw!r} is not one of "
                 f"{[d.name.lower() for d in Direction]}"
             ) from exc
-        steps.append(
-            FarmStep(map=FarmMap(x=int(step_map["x"]), y=int(step_map["y"])), direction=direction)
-        )
+        try:
+            coords = FarmMap(x=int(step_map["x"]), y=int(step_map["y"]))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"farm config path[{i}].map x and y must be numeric") from exc
+        steps.append(FarmStep(map=coords, direction=direction))
 
     occurrences = data.get("occurrences", 1)
     if not isinstance(occurrences, int) or occurrences < 1:

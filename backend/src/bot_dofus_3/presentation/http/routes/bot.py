@@ -7,6 +7,7 @@ from dataclasses import asdict
 from bot_dofus_3.presentation.http.dependencies import RunControlDep
 from bot_dofus_3.presentation.http.routes import create_api_router
 from bot_dofus_3.presentation.http.schemas import (
+    ErrorResponse,
     HarvestRunInfo,
     HarvestRunStartRequest,
     PathRunStartRequest,
@@ -15,7 +16,7 @@ from bot_dofus_3.presentation.http.schemas import (
 router = create_api_router(prefix="/api/bot", tags=["bot"])
 
 
-@router.post("/runs")
+@router.post("/runs", responses={409: {"model": ErrorResponse}})
 def start_harvest_run(
     body: HarvestRunStartRequest | PathRunStartRequest, runs: RunControlDep
 ) -> HarvestRunInfo:
@@ -35,6 +36,6 @@ def harvest_run_status(runs: RunControlDep) -> HarvestRunInfo:
     return HarvestRunInfo.model_validate(asdict(runs.status()))
 
 
-@router.post("/runs/stop")
+@router.post("/runs/stop", responses={409: {"model": ErrorResponse}})
 def stop_harvest_run(runs: RunControlDep) -> HarvestRunInfo:
     return HarvestRunInfo.model_validate(asdict(runs.stop()))

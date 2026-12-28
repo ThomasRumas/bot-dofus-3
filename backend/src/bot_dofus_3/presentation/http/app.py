@@ -12,6 +12,8 @@ import logging
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
@@ -28,6 +30,7 @@ from bot_dofus_3.domain.errors import (
     RunAlreadyActive,
 )
 from bot_dofus_3.presentation.http.routes import bot, dashboard, path, review, viewer
+from bot_dofus_3.presentation.http.schemas import ErrorResponse
 
 logger = logging.getLogger(__name__)
 
@@ -72,27 +75,45 @@ def create_app(
     app.include_router(bot.router)
     app.include_router(path.router)
 
+    # Boundary validation translates once here: the framework's declared 422
+    # payload (the HTTPValidationError shape), identical to FastAPI's default.
+    @app.exception_handler(RequestValidationError)
+    async def request_validation_error(
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": jsonable_encoder(exc.errors())})
+
     @app.exception_handler(MapNotFound)
     async def map_not_found(request: Request, exc: MapNotFound) -> JSONResponse:
-        return JSONResponse(status_code=404, content={"detail": str(exc)})
+        return JSONResponse(
+            status_code=404, content=ErrorResponse(detail=str(exc)).model_dump()
+        )
 
     @app.exception_handler(CellGfxNotFound)
     async def cell_gfx_not_found(request: Request, exc: CellGfxNotFound) -> JSONResponse:
-        return JSONResponse(status_code=400, content={"detail": str(exc)})
+        return JSONResponse(
+            status_code=400, content=ErrorResponse(detail=str(exc)).model_dump()
+        )
 
     @app.exception_handler(RunAlreadyActive)
     async def run_already_active(request: Request, exc: RunAlreadyActive) -> JSONResponse:
-        return JSONResponse(status_code=409, content={"detail": str(exc)})
+        return JSONResponse(
+            status_code=409, content=ErrorResponse(detail=str(exc)).model_dump()
+        )
 
     @app.exception_handler(NoActiveRun)
     async def no_active_run(request: Request, exc: NoActiveRun) -> JSONResponse:
-        return JSONResponse(status_code=409, content={"detail": str(exc)})
+        return JSONResponse(
+            status_code=409, content=ErrorResponse(detail=str(exc)).model_dump()
+        )
 
     # Path generation: the payload is well-formed but unprocessable against the
     # world data (no state conflict, endpoints exist) — 422, translated once.
     @app.exception_handler(NoHarvestPositions)
     async def no_harvest_positions(request: Request, exc: NoHarvestPositions) -> JSONResponse:
-        return JSONResponse(status_code=422, content={"detail": str(exc)})
+        return JSONResponse(
+            status_code=422, content=ErrorResponse(detail=str(exc)).model_dump()
+        )
 
     # ---- static content ---------------------------------------------------------
     if icons_dir.exists():

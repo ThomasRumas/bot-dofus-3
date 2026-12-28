@@ -21,6 +21,11 @@ class Logger:
     ``sink=None`` writes to stdout via :func:`print`. Otherwise each line is appended to
     the file at ``sink`` (its parent directory is created if missing). ``log`` returns the
     exact line it wrote so callers can chain/assert on it.
+
+    shortcut: deviation — the stdout sink uses print() although the observability rule
+    allows print only in bootstrap.py; this class IS the bot's log sink (the LoggerLike
+    port), dependency-free by design. When a logging provider is adopted, route the
+    default sink through it instead.
     """
 
     def __init__(

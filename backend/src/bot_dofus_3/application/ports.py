@@ -7,12 +7,14 @@ structurally; concrete adapters are instantiated in ``bootstrap.py`` only.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Protocol
 
 from bot_dofus_3.domain.movement import Direction
 from bot_dofus_3.domain.resources import ResourceCell, ResourceSummary
 
 __all__ = [
+    "CapturedFrame",
     "DofusMaps",
     "HarvestClient",
     "LoggerLike",
@@ -21,6 +23,22 @@ __all__ = [
     "SmokeClient",
     "StudioStore",
 ]
+
+
+class CapturedFrame(Protocol):
+    """A captured screen frame: the crop/size/save surface the harvest loop uses.
+
+    Infrastructure hands the loop a PIL image, which satisfies this structurally;
+    the application layer stays free of third-party imports (architecture rule 001).
+    """
+
+    @property
+    def size(self) -> tuple[int, int]: ...
+
+    def crop(self, box: tuple[int, int, int, int]) -> CapturedFrame: ...
+
+    # Positional-only: PIL's saver names the parameter fp; / keeps Image assignable.
+    def save(self, path: str | Path, /) -> None: ...
 
 
 class StudioStore(Protocol):

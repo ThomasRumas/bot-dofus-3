@@ -257,7 +257,11 @@ class ResourceDatabase:
         try:
             with sqlite3.connect(self._db_path) as conn:
                 rows = conn.execute("SELECT item_id, name_en, name_fr FROM resources").fetchall()
-        except sqlite3.OperationalError:
+        except sqlite3.OperationalError as exc:
+            # The resources view is optional (a fresh DB has none): absent -> no names.
+            # Any other failure (locked, malformed) must surface, not read as empty.
+            if "no such" not in str(exc):
+                raise
             return None
         for item_id, name_en, name_fr in rows:
             for name in (name_en, name_fr):
@@ -282,6 +286,10 @@ class ResourceDatabase:
                 row = conn.execute(
                     "SELECT name_en, name_fr FROM resources WHERE item_id = ?", (item_id,)
                 ).fetchone()
-        except sqlite3.OperationalError:
+        except sqlite3.OperationalError as exc:
+            # Same optional-view rule as resolve_item_id: absent -> no names,
+            # any other failure surfaces.
+            if "no such" not in str(exc):
+                raise
             return (None, None)
         return (row[0], row[1]) if row is not None else (None, None)

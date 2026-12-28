@@ -14,6 +14,7 @@ from bot_dofus_3.presentation.http.routes import create_api_router
 from bot_dofus_3.presentation.http.schemas import (
     AssociateResult,
     CellAssociateRequest,
+    ErrorResponse,
     MapCells,
     Region,
     ResourceMap,
@@ -45,7 +46,10 @@ def review_map_cells(map_id: int, store: StudioStoreDep) -> MapCells:
     return MapCells.model_validate(get_map_cells(store, map_id))
 
 
-@router.post("/maps/{map_id}/cells/{cell_id}/associate")
+@router.post(
+    "/maps/{map_id}/cells/{cell_id}/associate",
+    responses={400: {"model": ErrorResponse}},
+)
 def review_associate_cell(
     map_id: int, cell_id: int, body: CellAssociateRequest, store: StudioStoreDep
 ) -> AssociateResult:

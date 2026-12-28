@@ -8,9 +8,13 @@ from __future__ import annotations
 
 import json
 import random
+import tempfile
 from pathlib import Path
+from typing import Any
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from bot_dofus_3.application.farm import (
     FarmConfig,
@@ -21,8 +25,8 @@ from bot_dofus_3.application.farm import (
 )
 from bot_dofus_3.domain.movement import Direction
 
-# examples/ stays at the repo root: backend/tests -> backend -> repo root.
-FARM_EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "farm_example.json"
+# examples/ stays at the repo root: backend/tests/contract/application -> ... -> repo root.
+FARM_EXAMPLE = Path(__file__).resolve().parents[4] / "examples" / "farm_example.json"
 
 
 class FakeClient:
@@ -333,3 +337,102 @@ def test_run_no_logger_does_not_crash():
     )
     assert runner.run() == {"occurrences": 2, "moves": 2}
     assert client.moves == [Direction.WEST, Direction.WEST]
+
+
+# --------------------------------------------------------------------------- properties (rule 002)
+
+# load_farm_config parses an untrusted JSON file: the accept side pins the
+# round-trip over generated valid payloads, the reject side over generated
+# single-field corruptions — every corruption must raise ValueError.
+
+_COORD = st.integers(min_value=-100_000, max_value=100_000)
+_DIRECTION = st.sampled_from(["north", "NORTH", "South", "east", "WEST"])
+
+
+@st.composite
+def _valid_farm_payload(draw: st.DrawFn) -> dict[str, Any]:
+    lo = draw(st.integers(min_value=0, max_value=50))
+    hi = draw(st.integers(min_value=lo, max_value=100))
+    return {
+        "name": draw(st.text(max_size=20)),
+        "start": {"map": {"x": draw(_COORD), "y": draw(_COORD)}},
+        "path": draw(
+            st.lists(
+                st.fixed_dictionaries(
+                    {
+                        "map": st.fixed_dictionaries({"x": _COORD, "y": _COORD}),
+                        "direction": _DIRECTION,
+                    }
+                ),
+                min_size=1,
+                max_size=5,
+            )
+        ),
+        "occurrences": draw(st.integers(min_value=1, max_value=100)),
+        "delay_seconds": [lo, hi],
+    }
+
+
+_CORRUPTIONS = [
+    lambda p: {**p, "name": 123},
+    lambda p: {**p, "name": ["not", "a", "string"]},
+    lambda p: {**p, "start": None},
+    lambda p: {**p, "start": "not-an-object"},
+    lambda p: {**p, "start": {"map": {"x": 1}}},  # y missing
+    lambda p: {**p, "start": {"map": None}},
+    lambda p: {**p, "path": []},
+    lambda p: {**p, "path": "north"},
+    lambda p: {**p, "path": [123]},
+    lambda p: {**p, "path": [{"map": {"x": 1, "y": 2}}]},  # direction missing
+    lambda p: {**p, "path": [{"map": {"x": 1, "y": 2}, "direction": "up"}]},
+    lambda p: {**p, "path": [{"map": {"x": 1}, "direction": "north"}]},  # y missing
+    lambda p: {**p, "occurrences": 0},
+    lambda p: {**p, "occurrences": -1},
+    lambda p: {**p, "occurrences": "3"},
+    lambda p: {**p, "occurrences": 2.5},
+    lambda p: {**p, "delay_seconds": [5, 1]},  # min > max
+    lambda p: {**p, "delay_seconds": [1]},  # wrong length
+    lambda p: {**p, "delay_seconds": ["1", "2"]},  # non-integers
+    lambda p: {**p, "delay_seconds": 5},  # not a list
+    lambda p: {**p, "path": [{**p["path"][0], "direction": 123}]},
+    lambda p: {**p, "path": [{**p["path"][0], "direction": None}]},
+    lambda p: {**p, "start": {"map": {"x": None, "y": 1}}},
+    lambda p: {**p, "path": [{**p["path"][0], "map": {"x": None, "y": 1}}]},
+]
+
+
+@given(payload=_valid_farm_payload())
+def test_load_accepts_every_generated_valid_payload(payload):
+    # One temp dir per example: hypothesis does not reset function-scoped fixtures.
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "farm.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        config = load_farm_config(path)
+    assert config.name == payload["name"]
+    assert config.start == FarmMap(payload["start"]["map"]["x"], payload["start"]["map"]["y"])
+    assert [(s.map.x, s.map.y, s.direction) for s in config.path] == [
+        (step["map"]["x"], step["map"]["y"], Direction(step["direction"].lower()))
+        for step in payload["path"]
+    ]
+    assert config.occurrences == payload["occurrences"]
+    assert config.delay_seconds == tuple(payload["delay_seconds"])
+
+
+@given(payload=_valid_farm_payload(), corrupt=st.sampled_from(_CORRUPTIONS))
+def test_load_rejects_every_generated_corruption(payload, corrupt):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "farm.json"
+        path.write_text(json.dumps(corrupt(payload)), encoding="utf-8")
+        with pytest.raises(ValueError):
+            load_farm_config(path)
+
+
+@pytest.mark.parametrize("raw", ['[1, 2, 3]', '"text"', "42", "null", "true", "3.5"])
+def test_load_rejects_non_object_top_level(tmp_path, raw) -> None:
+    # A top-level array/string/number is not a dict corruption, so it cannot go
+    # through _CORRUPTIONS; the loader must still answer ValueError, never
+    # AttributeError from data.get.
+    path = tmp_path / "farm.json"
+    path.write_text(raw, encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_farm_config(path)

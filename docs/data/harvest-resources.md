@@ -66,7 +66,7 @@ SQLite file, `data/map_resources.sqlite` (gitignored, ~430 MB):
 export DOTNET_ROOT="$HOME/.dotnet" && export PATH="$HOME/.dotnet:$PATH"
 cd backend/tools/map-extractor
 dotnet run -c Release -- \
-  "/Volumes/DOCUMENTS/Users/thomas/Library/Application Support/Ankama/Games/dofus/DofusContent/Content" \
+  ".../Ankama/Games/dofus/DofusContent/Content" \
   ../../../data/map_resources.sqlite
 ```
 

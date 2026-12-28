@@ -21,6 +21,7 @@ __all__ = [
     "CellAssociateRequest",
     "CellView",
     "DashboardRow",
+    "ErrorResponse",
     "GfxPair",
     "HarvestPosition",
     "HarvestRunInfo",
@@ -46,6 +47,12 @@ class CellAssociateRequest(BaseModel):
 
     item_id: int
     notes: str = ""
+
+
+class ErrorResponse(BaseModel):
+    """The declared HTTP error payload: every failure path answers ``{"detail": ...}``."""
+
+    detail: str
 
 
 class GfxPair(BaseModel):

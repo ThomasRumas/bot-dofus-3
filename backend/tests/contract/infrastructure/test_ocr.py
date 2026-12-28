@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import shutil
+from pathlib import Path
+
+import pytest
 from PIL import Image, ImageDraw, ImageFont
 
 from bot_dofus_3.domain.tooltip import is_depleted, normalize_name
@@ -10,9 +14,14 @@ from bot_dofus_3.infrastructure.ocr import (
     ocr_tooltip,
 )
 
+# DejaVu Sans ships with the tests (license: fixtures/LICENSE-DejaVu.txt): the
+# synthetic tooltips must render identically on every OS, and Apple system fonts
+# are not redistributable.
+_FONT_FILE = Path(__file__).resolve().parents[2] / "fixtures" / "DejaVuSans.ttf"
+
 
 def _font(size: int) -> ImageFont.FreeTypeFont:
-    return ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", size)
+    return ImageFont.truetype(_FONT_FILE, size)
 
 
 def _tooltip_image() -> Image.Image:
@@ -74,6 +83,7 @@ def test_find_tooltip_box_none_without_tooltip() -> None:
     assert find_tooltip_box(plain) is None
 
 
+@pytest.mark.skipif(shutil.which("tesseract") is None, reason="tesseract binary not installed")
 def test_ocr_tooltip_reads_synthetic_tooltip() -> None:
     text = normalize_name(ocr_tooltip(_tooltip_image()))
     assert "ble" in text
