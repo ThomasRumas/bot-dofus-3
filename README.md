@@ -1,178 +1,180 @@
-# bot-dofus-3
+# Dofus Studio (`bot-dofus-3`)
 
-A study to automate harvesting resources on [Dofus 3.0](https://www.dofus.com) using only
-**computer vision and desktop automation** — driving the game the way a real human would,
-through the screen and keyboard rather than any game private API.
+Dofus Studio is a local-first harvesting assistant for Dofus 3. It observes the
+game window, reads hover tooltips with OCR, and controls the character through
+ordinary mouse and keyboard input.
 
-The goal is a bot that *sees* the game and reacts to it, without hooking into the client.
+It does not intercept network traffic, decode Protocol Buffers, inject code into
+the client, or use a private game API.
 
-## State of the project
+## What you can achieve
 
-This is an early-stage research project. What works today:
+| Goal | What the studio provides |
+| --- | --- |
+| Plan harvesting | Choose a job, zone, and resources, then generate and preview a multi-map route. The planner caps planned harvest waypoints at 30; the preview can include additional transit maps. |
+| Harvest automatically | Visit known interactive cells, read their tooltips, and harvest available selected resources. |
+| Monitor and stop | Follow run state and map progress; request a cooperative stop at the next checkpoint. |
+| Explore harvest data | Browse 86 harvest resources and their discovered positions on world maps. |
+| Validate mappings | Confirm a resource/GFX association globally so future runs target it more reliably. |
+| Track mapping quality | Review resource pairs, confidence scores, and association rankings. |
 
-- **Interaction.** Moving the character (cardinal directions), clicking on the screen, and
-  bringing the Dofus window into focus.
-- **Vision.** Tooltip OCR (hover tooltips, box isolation) and combat detection
-  (red/blue positioning cells).
-- **Harvest.** A one-map loop that sticks to one resource and grid-sweeps every cell the
-  database lists for it **once** (targets come from the DB via the grid mapper — no
-  screen scanning; session-only memory — a visited cell is never revisited),
-  harvests the available ones, then moves on to the next resource of the map, and fixes
-  the resource database as it goes. A fight pauses the bot until you resume.
-- **Isometric grid mapper.** Resolution-independent `cell_id` <-> window pixels.
+## Screenshots
 
-What is **not** done yet: multi-map routing is config-driven only (no autonomous navigation).
+### 1. Harvest workspace
+
+Select a job, zone, and resources, generate a route, preview it, then start the
+run. The character must already stand on the route's first map.
+
+![Harvest workspace with a generated route](docs/screenshots/harvest-workspace.png)
+
+### 2. Map explorer
+
+Browse harvest resources by job and reveal their discovered positions on a world
+map.
+
+![Map explorer with harvest resource positions](docs/screenshots/map-explorer.png)
+
+### 3. Review mappings
+
+Select a resource and map, inspect its cells, and confirm that a cell's GFX
+belongs to the selected resource. The confirmation applies globally to that GFX.
+
+![Review mappings with a map grid](docs/screenshots/review-mappings.png)
+
+### 4. Dashboard
+
+Review resource counts, confirmed pairs, average confidence, and the best
+available resource/GFX associations.
+
+![Dashboard mapping quality](docs/screenshots/dashboard.png)
 
 ## How it works
 
-The code is split into layers under `backend/src/bot_dofus_3/` (the Python project
-root is `backend/`): `domain/` (pure rules), `application/` (use cases + ports),
-`infrastructure/` (adapters), `presentation/` (the HTTP studio) and a single
-`bootstrap.py` composition root that wires the concretes together:
+1. An offline data job extracts map and resource data from a local Dofus client
+   installation and caches compatible dofus-maps data.
+2. The FastAPI studio serves the Vue interface and REST API on localhost.
+3. A harvest run focuses the Dofus window, captures it, hovers known cells, and
+   uses Tesseract OCR to read tooltips.
+4. Available selected resources are harvested with simulated mouse input.
+5. Discoveries are written back to the local database, improving future runs.
 
-| Layer / module | Responsibility |
-| --- | --- |
-| `domain/movement`, `domain/grid` | Direction (N/S/W/E) to keyboard-combo mapping; resolution-independent isometric `cell_id` <-> pixel mapper. |
-| `domain/tooltip`, `domain/resources`, `domain/window`, `domain/errors` | Tooltip classification + name normalisation; resource entities; window geometry; domain errors. |
-| `application/farm`, `application/harvest`, `application/smoke` | The config-driven farming loop, the one-map harvest loop / resource sweep, the smoke-test runner. |
-| `application/studio`, `application/runs`, `application/ports` | The studio use cases (dashboard, viewer, review), the single-run control the bot API drives, and the port protocols they depend on. |
-| `infrastructure/client`, `infrastructure/capture`, `infrastructure/ocr`, `infrastructure/combat` | All real input via `pyautogui` (clicks, movement hotkeys); window capture; tooltip isolation + OCR; fight detection. |
-| `infrastructure/window`, `infrastructure/focus`, `infrastructure/logger` | Locates the Dofus window; brings it to the foreground (macOS via AppleScript); timestamped log lines to stdout or a file. |
-| `infrastructure/map_resources`, `infrastructure/gfx_resolution`, `infrastructure/studio_store`, `infrastructure/dofus_maps` | The harvested map resource database (gfx/cell -> resource); global gfx -> resource resolution (observations, candidates, statused mappings, conflicts); the studio's SQLite surface; the dofus-maps JSON cache. |
-| `presentation/http` | The studio's FastAPI app: thin routers, boundary schemas; serves the built Vue frontend (`frontend/dist`) with SPA fallback. |
+The bot is driven through the studio UI or its localhost HTTP API; there is no
+user-facing CLI.
 
-`studio/` is the only entry point (`python -m bot_dofus_3.studio`); it delegates the
-wiring to `bootstrap.py`. The bot itself is driven only through the API it serves.
+## How this differs from Protocol Buffer / MITM bots
 
-## Requirements
+Some bots obtain game state by intercepting network traffic and decoding private
+protocols, often Google Protocol Buffers, through a MITM proxy or client
+modification. Dofus Studio deliberately takes the opposite approach.
 
-- **Python 3.14** (managed through [uv](https://docs.astral.sh/uv/)).
-- **NodeJS 24** for the frontend part
-- **uv** to install dependencies and run the project.
-- **Tesseract OCR** installed on your system (needed once vision is wired in):
-  - Windows: `winget install --id tesseract-ocr.tesseract -e`
-  - macOS: `brew install tesseract`
-  - Debian/Ubuntu: `sudo apt install tesseract-ocr`
-- **macOS accessibility permission.** `pyautogui` must be allowed to send keyboard/mouse
-  events. Grant it under *System Settings → Privacy & Security → Accessibility*.
+| Aspect | Dofus Studio | Typical protocol/MITM bot |
+| --- | --- | --- |
+| State source | Screen pixels and OCR | Intercepted or decoded network messages |
+| Client interaction | Ordinary mouse and keyboard input | Protocol commands, hooks, or injected code |
+| Network interception | None | Proxy, certificate, or traffic decoding |
+| Client modification | None | Often required |
+| Protocol coupling | None | Tied to private message schemas |
+| Main failure modes | OCR errors, window focus, visible UI | Protocol changes, broken decoding, proxy failures |
+| Information available | What the player can see | Potentially packet-level state, depending on the protocol |
 
-## Installation
+This design avoids depending on undocumented network schemas. In exchange, it
+sees only what is visible on screen and must behave like a user at the desktop.
 
-Clone the repo, then install the dependencies (the uv project lives in `backend/`):
+## Current limitations
+
+- One run at a time.
+- The character must already be on the first map of a generated route.
+- Map transitions replay generated directions without verifying arrival.
+- OCR depends on the tooltip being visible, legible, and correctly localized.
+- The current window-focus implementation targets macOS.
+- Combat detection exists as an extension point but is not currently wired to
+  pause runs.
+- The map viewer streams terrain tiles and therefore needs network access.
+- Automated play may violate Dofus's terms of service.
+
+## Quick start
+
+### Requirements
+
+- Python 3.14 and [uv](https://docs.astral.sh/uv/)
+- Node.js 24
+- Tesseract OCR with French language data
+- Docker for the offline data job
+- macOS Accessibility permission for the terminal or Python process
+
+### Build the harvest database
+
+Run this from the repository root. Replace the path with a Dofus installation
+that contains `Content/` or `DofusContent/Content`:
 
 ```bash
-cd backend
-uv sync
-```
-
-Commands below are run from the repo root with `--project backend` unless stated
-otherwise, so the `data/` and `examples/` folders resolve at their repo-root locations.
-
-## Building the harvest database
-
-The bot needs a database of which resource sits on which map cell. The client does not ship
-that join, so it is reconstructed locally. The whole data job runs in **Docker** (it needs the
-.NET client extractor); results are written to a folder on your machine, never into the image.
-
-```bash
-# <dofus-folder> is the install that contains Content/ (or DofusContent/Content)
 ./docker/run-data-job.sh "/path/to/your/dofus-folder" ./data
 ```
 
-That builds the image and runs three idempotent steps into `./data`:
+The job extracts the client database, fetches the dofus-maps cache and marker
+icons, and resolves global GFX-to-resource associations. Results are written to
+`./data`, never into the Docker image.
 
-1. **extract** the client database (`map_resources.sqlite`),
-2. **fetch** the dofus-maps cache (`dofus_maps_harvest.json`, `dofus_maps_resources.json`,
-   `dofus_maps_worldmaps.json`, `dofus_maps_tiles.json`) and the marker icons (`maps/icons/`),
-3. **resolve** the global gfx → resource mapping (`gfx_observations`, `gfx_resource_candidates`,
-   `gfx_resource_mapping`, `gfx_mapping_conflicts` tables — results stay in the database,
-    only a stdout summary is printed): every map comparison
-   contributes evidence to one global knowledge base, and each association gets a status
-   (CONFIRMED / PROBABLE / AMBIGUOUS / EXCEPTION / CANDIDATE / UNKNOWN) with confidence.
-   Superseded guess tables (`gfx_resources`, `cell_noise`, `dofus_guess`, `gfx_mapping`,
-   `map_resource`) are dropped; raw data is never touched.
-
-The same steps run locally with `uv` if you prefer (see
-`docs/data/harvest-resources.md` §6 for the details and the mermaid flow). The bot itself is
-started the same way and driven through the API the studio serves.
-
-## Usage
-
-The bot is driven only through the studio's HTTP API — there is no user-facing CLI. Start the
-server (position your character on the target map first):
+### Start the studio
 
 ```bash
-uv run --project backend python -m bot_dofus_3.studio   # http://127.0.0.1:8000
+cd frontend && npm install && npm run build
+cd ..
+uv run --project backend python -m bot_dofus_3.studio
 ```
 
-Then control the single harvest run over `/api/bot`; every endpoint returns one run-info
-shape (`state` idle/running/stopping/stopped/completed/error, the map coordinates, `result`,
-`error`):
+Open <http://127.0.0.1:8000>.
+
+For frontend development, start the backend in one terminal and Vite in another:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/api/bot/runs -H 'content-type: application/json' \
-    -d '{"map_x": 6, "map_y": -29}'    # start a run on that map
-curl http://127.0.0.1:8000/api/bot/runs/current         # monitor it
-curl -X POST http://127.0.0.1:8000/api/bot/runs/stop    # stop it
+uv run --project backend python -m bot_dofus_3.studio
 ```
 
-Only one run is active at a time (the physical client): starting while a run is active
-returns 409, and so does stopping when no run is active. A failed run (e.g. the Dofus window
-is not found) ends in `error` with the message and can be restarted. Stop is cooperative: the
-runner ends at its next checkpoint — between cells or between resource rounds — and the run
-ends `stopped` carrying its partial result.
+```bash
+cd frontend && npm run dev
+```
 
-When a fight appears (red/blue cells) the run pauses and polls the screen until the fight
-clears; a requested stop then lands at the next checkpoint.
+Vite serves the UI on <http://127.0.0.1:5173> and proxies `/api` and `/maps` to
+the studio.
 
-See `docs/harvest-loop.md` for the full flow diagram.
+## Daily use
+
+1. Start Dofus and position the character on the intended map.
+2. Open the studio.
+3. Choose a job, zone, and resources.
+4. Generate and inspect the route.
+5. Start the run.
+6. Monitor progress and stop when needed.
+7. Use Review mappings when the bot discovers uncertain resources.
+
+A stop request is cooperative: the runner finishes its current cell or map
+checkpoint before ending with the partial result it reached.
 
 ## Development
 
-Run the tests, linter and type checker from the `backend/` project root:
+Run the backend checks from the `backend/` project root:
 
 ```bash
 cd backend
-uv run pytest          # test suite
-uv run ruff check .    # linter
-uv run ty check .      # type checker
+uv run pytest
+uv run ruff check .
+uv run ty check .
 ```
 
-## GFX Mapping Administration Studio
+## Further documentation
 
-A local web interface for the human side of `GFX_ID → RESOURCE_ID` validation, trimmed to
-three screens:
-
-- **Dashboard** — the harvest resources (the 86 Dofus Maps lists) with their gfx
-  associations, tiered confidence and status.
-- **Review** — pick a resource, filter by region, list the maps that reference it, and
-  confirm cells on the map grid: confirming a cell validates its `gfx_id → RESOURCE_ID`
-  association globally.
-- **Map viewer** — a dofus-maps tile viewer with per-resource harvest overlays.
-
-Administrator decisions are stored as manual evidence (`gfx_manual_associations`) and
-re-applied by the tier scorer on every rebuild.
-
-The UI is a Vue SPA (`frontend/`); in prod the studio process serves the built app
-(`frontend/dist`) next to the API and the map icons. Build it once, then start the studio
-from the repo root:
-
-```bash
-cd frontend && npm install && npm run build   # once; outputs frontend/dist
-cd ..
-uv run --project backend python -m bot_dofus_3.studio   # http://127.0.0.1:8000
-```
-
-For frontend development, run the Vite dev server instead — it proxies `/api` and `/maps`
-to the studio on :8000 (start the backend in a second terminal):
-
-```bash
-cd frontend && npm run dev   # http://127.0.0.1:5173
-```
-
-See `docs/studio.md` for the data model, confidence tiers and limits.
+- [Studio and mapping model](docs/studio.md)
+- [Harvest loop](docs/harvest-loop.md)
+- [Path runs](docs/flows/path-run.md)
+- [Review confirmation](docs/flows/review-confirmation.md)
+- [Architecture context](docs/architecture/context.md)
+- [Container architecture](docs/architecture/containers.md)
+- [Backend components](docs/architecture/components-backend.md)
+- [Harvest data pipeline](docs/data/harvest-resources.md)
+- [Dependency inventory](docs/dependencies.md)
 
 ## Disclaimer
 
-This project is a research/study tool. Automating play may violate Dofus's rules of service;
-use it at your own risk and only on accounts you own.
+This is a research project. Automating play may violate Dofus's rules of
+service. Use it at your own risk and only on accounts you own.
