@@ -106,6 +106,22 @@ describe('viewer store', () => {
     expect(harvestMock).toHaveBeenLastCalledWith(2)
   })
 
+  it('shares one in-flight harvest fetch between concurrent callers of a world', async () => {
+    let resolveHarvest: (positions: HarvestPosition[]) => void = () => {}
+    harvestMock.mockImplementationOnce(
+      () => new Promise<HarvestPosition[]>((resolve) => (resolveHarvest = resolve)),
+    )
+    const store = useViewerStore()
+
+    const first = store.harvestFor(1)
+    const second = store.harvestFor(1) // same world while the first fetch is in flight
+    resolveHarvest(positions)
+
+    await expect(first).resolves.toEqual(positions)
+    await expect(second).resolves.toEqual(positions)
+    expect(harvestMock).toHaveBeenCalledTimes(1)
+  })
+
   it('does not cache failed harvest fetches', async () => {
     harvestMock.mockRejectedValueOnce(new Error('500: boom'))
     const store = useViewerStore()

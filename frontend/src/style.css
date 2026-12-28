@@ -5,35 +5,39 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  /* cool blue-black slate neutrals (hue 240) — matches the old studio's dark UI */
-  --background: oklch(0.16 0.012 240);
-  --foreground: oklch(0.965 0.008 240);
-  --card: oklch(0.2 0.014 240);
-  --card-foreground: oklch(0.965 0.008 240);
-  --popover: oklch(0.21 0.015 240);
-  --popover-foreground: oklch(0.965 0.008 240);
-  --primary: oklch(0.78 0.13 185);
-  --primary-foreground: oklch(0.15 0.03 190);
-  --secondary: oklch(0.25 0.015 240);
-  --secondary-foreground: oklch(0.9 0.008 240);
-  --muted: oklch(0.25 0.015 240);
-  --muted-foreground: oklch(0.78 0.015 240);
-  --accent: oklch(0.28 0.02 240);
-  --accent-foreground: oklch(0.965 0.008 240);
-  --destructive: oklch(0.65 0.2 25);
-  --warning: oklch(0.78 0.14 85);
-  --border: oklch(0.29 0.015 240);
-  --input: oklch(0.29 0.015 240);
-  --ring: oklch(0.85 0.14 185);
+  /* Approved Dofus Studio direction: dark navy workspace, gold primary, mint accent. */
+  --background: #0b1020;
+  --foreground: #f5f7fb;
+  --card: #141c2e;
+  --card-foreground: #f5f7fb;
+  --popover: #141c2e;
+  --popover-foreground: #f5f7fb;
+  --primary: #f4b860;
+  --primary-foreground: #1a1205;
+  --secondary: #1b2740;
+  --secondary-foreground: #f5f7fb;
+  --muted: #1b2740;
+  --muted-foreground: #9aa7bd;
+  --accent: #1b2740;
+  --accent-foreground: #f5f7fb;
+  --destructive: #ef4444;
+  --warning: #f4b860;
+  --border: #2a3850;
+  --input: #2a3850;
+  --ring: #54d6b5;
   --radius: 0.625rem;
-  --sidebar-background: oklch(0.13 0.012 240);
-  --sidebar-foreground: oklch(0.9 0.01 240);
-  --sidebar-primary: oklch(0.78 0.13 185);
-  --sidebar-primary-foreground: oklch(0.15 0.03 190);
-  --sidebar-accent: oklch(0.22 0.02 240);
-  --sidebar-accent-foreground: oklch(0.96 0.008 240);
-  --sidebar-border: oklch(0.25 0.015 240);
-  --sidebar-ring: oklch(0.85 0.14 185);
+  --sidebar-background: #101827;
+  --sidebar-foreground: #f5f7fb;
+  --sidebar-primary: #f4b860;
+  --sidebar-primary-foreground: #1a1205;
+  --sidebar-accent: #1b2740;
+  --sidebar-accent-foreground: #f4b860;
+  --sidebar-border: #2a3850;
+  --sidebar-ring: #54d6b5;
+  --gold: #f4b860;
+  --gold-soft: #3a2d1b;
+  --mint: #54d6b5;
+  --mint-soft: #173c3a;
 }
 
 @theme inline {
@@ -68,6 +72,10 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-gold: var(--gold);
+  --color-gold-soft: var(--gold-soft);
+  --color-mint: var(--mint);
+  --color-mint-soft: var(--mint-soft);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);

@@ -75,18 +75,19 @@ describe('App shell', () => {
     await router.isReady()
   })
 
-  it('renders the studio header with navigation for the four views, bot first', () => {
+  it('renders the studio sidebar with navigation for the four views, harvest first', () => {
     const wrapper = mountShell()
-    expect(wrapper.text()).toContain('Dofus GFX Mapping Studio')
+    expect(wrapper.text()).toContain('Dofus Studio')
+    expect(wrapper.text()).toContain('GFX MAPPING')
     const nav = wrapper.get('nav[aria-label="Studio views"]')
-    expect(nav.text()).toContain('Bot')
+    expect(nav.text()).toContain('Harvest')
     expect(nav.text()).toContain('Dashboard')
-    expect(nav.text()).toContain('Map viewer')
-    expect(nav.text()).toContain('Review')
+    expect(nav.text()).toContain('Map explorer')
+    expect(nav.text()).toContain('Review mappings')
     const links = nav.findAll('a')
-    expect(links[0]?.text()).toContain('Bot')
+    expect(links[0]?.text()).toContain('Harvest')
     expect(links[0]?.attributes('href')).toBe('/')
-    expect(links[1]?.attributes('href')).toBe('/dashboard')
+    expect(links[1]?.attributes('href')).toBe('/viewer')
   })
 
   it('hosts the app-level toaster', () => {
@@ -94,10 +95,18 @@ describe('App shell', () => {
     expect(wrapper.find('[data-mock-toaster]').exists()).toBe(true)
   })
 
+  it('shows the current route title from the router meta in the shell header', async () => {
+    const wrapper = mountShell()
+    expect(wrapper.get('h1').text()).toBe('Harvest workspace')
+
+    await router.push('/dashboard')
+    await vi.waitFor(() => expect(wrapper.get('h1').text()).toBe('Dashboard'))
+  })
+
   it('shows the bot-launch page at the root route', async () => {
     const wrapper = mountShell()
     await vi.waitFor(() => expect(wrapper.find('[data-view="bot"]').exists()).toBe(true))
-    expect(wrapper.get('[data-view="bot"]').text()).toContain('Launch harvest')
+    expect(wrapper.get('[data-view="bot"]').text()).toContain('Build a harvest route')
     expect(wrapper.find('[data-view="dashboard"]').exists()).toBe(false)
     expect(wrapper.find('[data-view="viewer"]').exists()).toBe(false)
     expect(wrapper.find('[data-view="review"]').exists()).toBe(false)
@@ -120,9 +129,9 @@ describe('App shell', () => {
       ),
     )
     expect(wrapper.find('[data-view="dashboard"]').exists()).toBe(false)
-    // Old body.viewer-mode: the map area fills the viewport without page padding/width cap.
+    // The approved shell keeps every route inside the scrolling workspace column.
     const main = wrapper.get('main')
-    expect(main.classes()).toContain('overflow-hidden')
+    expect(main.classes()).toContain('overflow-y-auto')
     expect(main.classes()).not.toContain('max-w-5xl')
   })
 
@@ -130,7 +139,9 @@ describe('App shell', () => {
     const wrapper = mountShell()
     await wrapper.get('a[href="/review"]').trigger('click')
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('review'))
-    expect(wrapper.get('[data-view="review"]').text()).toContain('Harvest review')
+    expect(wrapper.get('[data-view="review"]').text()).toContain(
+      'Confirm every cell with confidence',
+    )
     expect(wrapper.get('[data-view="review"]').text()).toContain(
       'Choose a resource to list its maps.',
     )

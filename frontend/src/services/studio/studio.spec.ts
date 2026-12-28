@@ -161,7 +161,7 @@ describe('studio service', () => {
     })
   })
 
-  it('propagates apiGet errors with status and body', async () => {
+  it('propagates apiRequest errors with status and body', async () => {
     stubFetch({ ok: false, status: 404, statusText: 'Not Found', text: async () => 'nope' })
     await expect(getDashboard()).rejects.toThrow('404: nope')
   })

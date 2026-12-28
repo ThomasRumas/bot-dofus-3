@@ -69,7 +69,7 @@ describe('DashboardView', () => {
     expect(wrapper.text()).toContain('—')
   })
 
-  it('toasts the apiGet error when the load fails', async () => {
+  it('toasts the load error when the dashboard fetch fails', async () => {
     dashboardMock.mockRejectedValue(new Error('500: boom'))
 
     mountView()

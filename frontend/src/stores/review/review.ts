@@ -61,7 +61,13 @@ export const useReviewStore = defineStore('review', () => {
       maps.value = []
       return
     }
-    maps.value = await getResourceMaps(resource.value, region.value ?? undefined)
+    const reqResource = resource.value
+    const reqRegion = region.value
+    const loaded = await getResourceMaps(reqResource, reqRegion ?? undefined)
+    // Resource/region changed while the request was in flight — drop the late list
+    // instead of replacing the maps of the current selection.
+    if (resource.value !== reqResource || region.value !== reqRegion) return
+    maps.value = loaded
   }
 
   async function loadCells() {
@@ -69,8 +75,11 @@ export const useReviewStore = defineStore('review', () => {
       cells.value = null
       return
     }
-    const data = await getMapCells(map.value)
-    cells.value = data.cells
+    const reqMap = map.value
+    const loaded = await getMapCells(reqMap)
+    // The map changed (or went away) while the request was in flight — drop the late cells.
+    if (map.value !== reqMap) return
+    cells.value = loaded.cells
   }
 
   function associate(mapId: number, cellId: number, itemId: number) {

@@ -16,7 +16,9 @@ import {
   type ViewerResource,
   type WorldView,
 } from '@/services/studio/studio'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
+import { ApiError } from '@/services/api/api'
 import { useBotStore } from '@/stores/bot/bot'
 import BotView from './BotView.vue'
 
@@ -111,7 +113,11 @@ async function mountView() {
   const pinia = createPinia()
   setActivePinia(pinia)
   const store = useBotStore()
-  const wrapper = mount(BotView, { global: { plugins: [pinia] } })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:pathMatch(.*)*', component: { template: '<div />' } }],
+  })
+  const wrapper = mount(BotView, { global: { plugins: [pinia, router] } })
   return { wrapper, store }
 }
 
@@ -141,15 +147,15 @@ describe('BotView', () => {
     await vi.waitFor(() =>
       expect(store.worlds.map((w) => w.name)).toEqual(['Incarnam', 'Monde des Douze']),
     )
-    expect(wrapper.text()).toContain('Launch harvest')
+    expect(wrapper.text()).toContain('Build a harvest route')
     expect(wrapper.text()).toContain('Max 50 maps, one zone')
     // No job picked yet: the resource list asks for one, generate + start are out of reach.
     expect(wrapper.get('[data-testid="resource-list"]').text()).toContain('Select a job first.')
     expect(wrapper.get('[data-testid="generate-button"]').attributes('disabled')).toBeDefined()
     expect(wrapper.find('[data-testid="path-list"]').exists()).toBe(false)
-    // Page load fetches the current run: an idle run shows immediately, no stop button.
+    // Page load fetches the current run: an idle run shows immediately, stop stays disabled.
     expect(wrapper.get('[data-testid="run-state"]').text()).toBe('idle')
-    expect(wrapper.find('[data-testid="stop-button"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="stop-button"]').attributes('disabled')).toBeDefined()
   })
 
   it('fills the resource checkbox list with the selected job resources', async () => {
@@ -173,8 +179,9 @@ describe('BotView', () => {
     await wrapper.get('[data-item="5"]').trigger('click')
 
     await wrapper.get('#bot-resource-filter').setValue('bois')
-    expect(wrapper.text()).toContain('Bois de charme')
-    expect(wrapper.text()).not.toContain('Herbe mock')
+    // The filtered list only shows matches; selected names may still appear in the mix card.
+    expect(wrapper.get('[data-testid="resource-list"]').text()).toContain('Bois de charme')
+    expect(wrapper.get('[data-testid="resource-list"]').text()).not.toContain('Herbe mock')
 
     // No match: empty state, selection untouched.
     await wrapper.get('#bot-resource-filter').setValue('zzz')
@@ -227,21 +234,33 @@ describe('BotView', () => {
     await vi.waitFor(() => expect(wrapper.find('[data-testid="path-list"]').exists()).toBe(true))
     expect(wrapper.get('[data-testid="path-count"]').text()).toContain('2 maps')
 
-    // Ordered list: identity/coords, held resources, direction to the next map, end marker.
+    // Canvas tiles: one per map, in order, labelled with the zone-map coordinates
+    // (what the player reads off the game); identity/coords, held resources and the
+    // direction to the next map live in the tile title.
     const steps = wrapper.findAll('[data-testid="path-step"]')
     expect(steps).toHaveLength(2)
-    expect(steps[0]!.text()).toContain('1. Map 10')
-    expect(steps[0]!.text()).toContain('(world map 100 · 2, 3)')
-    expect(steps[0]!.text()).toContain('Holds: Herbe mock')
-    expect(steps[0]!.text()).toContain('Next: north')
-    expect(steps[1]!.text()).toContain('2. Map 11')
-    expect(steps[1]!.text()).toContain('Holds: Herbe mock, Bois de charme')
-    expect(steps[1]!.text()).toContain('End of path')
+    expect(steps[0]!.text()).toContain('2,3')
+    expect(steps[0]!.text()).toContain('START')
+    expect(steps[1]!.text()).toContain('2,2')
+    expect(steps[1]!.text()).toContain('FINISH')
+    expect(steps[0]!.attributes('title')).toContain('Map 10 (world map 100 · 2, 3)')
+    expect(steps[0]!.attributes('title')).toContain('Holds: Herbe mock')
+    expect(steps[0]!.attributes('title')).toContain('Next: north')
+    expect(steps[1]!.attributes('title')).toContain('Holds: Herbe mock, Bois de charme')
+    expect(steps[1]!.attributes('title')).toContain('End of path')
+    // Tiles holding resources get the mint harvest fill.
+    expect(steps[0]!.classes().join(' ')).toContain('bg-mint-soft')
+
+    // Preview stats: map count, resource count and the validated marker.
+    const stats = wrapper.get('[data-testid="path-stats"]')
+    expect(stats.text()).toContain('2 maps')
+    expect(stats.text()).toContain('1 resource')
+    expect(stats.text()).toContain('Path validated')
   })
 
   it('toasts the 422 detail verbatim when path generation fails', async () => {
     const detail = 'covering the selection needs 83 maps, max 50 — narrow your resources or zone'
-    generateMock.mockRejectedValue(new Error(`422: ${JSON.stringify({ detail })}`))
+    generateMock.mockRejectedValue(new ApiError(422, JSON.stringify({ detail })))
     const { wrapper, store } = await mountView()
     await readyToGenerate(store)
 
@@ -258,11 +277,12 @@ describe('BotView', () => {
     const { wrapper, store } = await mountView()
     await readyToGenerate(store)
 
-    // Start is disabled until a path exists.
-    expect(wrapper.find('[data-testid="start-button"]').exists()).toBe(false)
+    // Start is visible but disabled until a path exists.
+    expect(wrapper.get('[data-testid="start-button"]').attributes('disabled')).toBeDefined()
     await wrapper.get('[data-testid="generate-button"]').trigger('click')
-    await vi.waitFor(() => expect(wrapper.find('[data-testid="start-button"]').exists()).toBe(true))
-    expect(wrapper.get('[data-testid="start-button"]').attributes('disabled')).toBeUndefined()
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="start-button"]').attributes('disabled')).toBeUndefined(),
+    )
     // The first map's identity sits next to Start: the user knows where to stand.
     expect(wrapper.get('[data-testid="first-map"]').text()).toContain('Stand on map 10')
 
@@ -271,7 +291,9 @@ describe('BotView', () => {
     await vi.waitFor(() => expect(startMock).toHaveBeenCalledWith(route.maps, [5, 6]))
     expect(toastSuccessMock).toHaveBeenCalledWith('Path run started', { duration: 3500 })
     await vi.waitFor(() => expect(wrapper.get('[data-testid="run-state"]').text()).toBe('running'))
-    expect(wrapper.find('[data-testid="stop-button"]').exists()).toBe(true)
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="stop-button"]').attributes('disabled')).toBeUndefined(),
+    )
   })
 
   it('clears the generated path when job, zone or selection changes', async () => {
@@ -307,11 +329,13 @@ describe('BotView', () => {
     runMock
       .mockResolvedValueOnce(runInfo())
       .mockResolvedValue(runInfo({ state: 'running', map_x: 1, map_y: 2 }))
-    startMock.mockRejectedValue(new Error('409: {"detail":"a harvest run is already active"}'))
+    startMock.mockRejectedValue(new ApiError(409, '{"detail":"a harvest run is already active"}'))
     const { wrapper, store } = await mountView()
     await readyToGenerate(store)
     await wrapper.get('[data-testid="generate-button"]').trigger('click')
-    await vi.waitFor(() => expect(wrapper.find('[data-testid="start-button"]').exists()).toBe(true))
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="start-button"]').attributes('disabled')).toBeUndefined(),
+    )
     const runsBefore = runMock.mock.calls.length
 
     await wrapper.get('[data-testid="start-button"]').trigger('click')
@@ -323,7 +347,7 @@ describe('BotView', () => {
     )
     // The failed launch re-fetched the current run so the active one stays visible.
     expect(runMock.mock.calls.length).toBe(runsBefore + 1)
-    expect(wrapper.find('[data-testid="stop-button"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="stop-button"]').attributes('disabled')).toBeUndefined()
   })
 
   it('stops the active run through the stop button', async () => {
@@ -337,7 +361,9 @@ describe('BotView', () => {
       }),
     )
     const { wrapper } = await mountView()
-    await vi.waitFor(() => expect(wrapper.find('[data-testid="stop-button"]').exists()).toBe(true))
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="stop-button"]').attributes('disabled')).toBeUndefined(),
+    )
 
     await wrapper.get('[data-testid="stop-button"]').trigger('click')
 
@@ -349,7 +375,7 @@ describe('BotView', () => {
     expect(wrapper.get('[data-testid="run-result"]').text()).toContain(
       'Harvested 4/10 over 1 round',
     )
-    expect(wrapper.find('[data-testid="stop-button"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="stop-button"]').attributes('disabled')).toBeDefined()
   })
 
   it('re-enables Start after a terminal stop and launches a fresh run', async () => {
@@ -367,29 +393,37 @@ describe('BotView', () => {
     const { wrapper, store } = await mountView()
     await readyToGenerate(store)
     await wrapper.get('[data-testid="generate-button"]').trigger('click')
-    await vi.waitFor(() => expect(wrapper.find('[data-testid="start-button"]').exists()).toBe(true))
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="start-button"]').attributes('disabled')).toBeUndefined(),
+    )
 
     await wrapper.get('[data-testid="start-button"]').trigger('click')
-    await vi.waitFor(() => expect(wrapper.find('[data-testid="stop-button"]').exists()).toBe(true))
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="stop-button"]').attributes('disabled')).toBeUndefined(),
+    )
     // Start is disabled while the run is active.
     expect(wrapper.get('[data-testid="start-button"]').attributes('disabled')).toBeDefined()
 
     await wrapper.get('[data-testid="stop-button"]').trigger('click')
     await vi.waitFor(() => expect(wrapper.get('[data-testid="run-state"]').text()).toBe('stopped'))
-    expect(wrapper.find('[data-testid="stop-button"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="stop-button"]').attributes('disabled')).toBeDefined()
     // Terminal stop: the path survives, Start is enabled again and relaunches a run.
     const startButton = wrapper.get('[data-testid="start-button"]')
     expect(startButton.attributes('disabled')).toBeUndefined()
     await startButton.trigger('click')
     await vi.waitFor(() => expect(startMock).toHaveBeenCalledTimes(2))
-    await vi.waitFor(() => expect(wrapper.find('[data-testid="stop-button"]').exists()).toBe(true))
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="stop-button"]').attributes('disabled')).toBeUndefined(),
+    )
   })
 
   it('toasts the detail when a stop hits 409 (no active run)', async () => {
     runMock.mockResolvedValue(runInfo({ state: 'running', map_x: 2, map_y: 3 }))
-    stopMock.mockRejectedValue(new Error('409: {"detail":"no harvest run is active"}'))
+    stopMock.mockRejectedValue(new ApiError(409, '{"detail":"no harvest run is active"}'))
     const { wrapper } = await mountView()
-    await vi.waitFor(() => expect(wrapper.find('[data-testid="stop-button"]').exists()).toBe(true))
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="stop-button"]').attributes('disabled')).toBeUndefined(),
+    )
     const runsBefore = runMock.mock.calls.length
 
     await wrapper.get('[data-testid="stop-button"]').trigger('click')
@@ -455,6 +489,18 @@ describe('BotView', () => {
       expect(toastErrorMock).toHaveBeenCalledWith('500: boom', { duration: 3500 }),
     )
     expect(wrapper.get('[data-testid="generate-button"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('toasts a failed run poll reported by the store and clears it', async () => {
+    const { wrapper, store } = await mountView()
+    await vi.waitFor(() => expect(store.jobs).toEqual(jobs))
+
+    store.pollError = new Error('503')
+    await nextTick()
+
+    await vi.waitFor(() => expect(toastErrorMock).toHaveBeenCalledWith('503', { duration: 3500 }))
+    expect(store.pollError).toBeNull()
+    expect(wrapper.text()).toContain('Build a harvest route') // still usable
   })
 
   it('stops polling for good when the view unmounts', async () => {

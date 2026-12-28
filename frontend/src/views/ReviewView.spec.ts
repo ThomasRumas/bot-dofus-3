@@ -78,7 +78,7 @@ describe('ReviewView', () => {
   it('starts with the old placeholder messages and fetches nothing', async () => {
     const { wrapper } = await mountView()
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Harvest review'))
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Confirm every cell with confidence'))
     expect(wrapper.text()).toContain('Choose a resource to list its maps.')
     expect(wrapper.text()).toContain('Choose a map to draw the grid.')
     expect(mapsMock).not.toHaveBeenCalled()
@@ -97,7 +97,7 @@ describe('ReviewView', () => {
   it('ignores an invalid deep-link param', async () => {
     const { wrapper } = await mountView('?resource=abc')
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Harvest review'))
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Confirm every cell with confidence'))
     expect(mapsMock).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('Choose a resource to list its maps.')
   })
@@ -105,7 +105,7 @@ describe('ReviewView', () => {
   it('keeps both placeholders for a map-only deep link, like the old app', async () => {
     const { wrapper } = await mountView('?map=9')
 
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Harvest review'))
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Confirm every cell with confidence'))
     expect(mapsMock).not.toHaveBeenCalled()
     expect(cellsMock).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('Choose a resource to list its maps.')
@@ -116,7 +116,12 @@ describe('ReviewView', () => {
     const { wrapper } = await mountView('?resource=5&map=9')
     await vi.waitFor(() => expect(wrapper.findAll('polygon')).toHaveLength(14 * 40))
 
+    // Clicking a cell selects it; the Confirm button performs the association.
     await wrapper.get('polygon[data-cell="12"]').trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="confirm-cell"]').attributes('disabled')).toBeUndefined(),
+    )
+    await wrapper.get('[data-testid="confirm-cell"]').trigger('click')
 
     await vi.waitFor(() => expect(associateMock).toHaveBeenCalledWith(9, 12, 5))
     expect(toastSuccessMock).toHaveBeenCalledWith('cell 12 -> Herbe mock', { duration: 3500 })
@@ -129,6 +134,10 @@ describe('ReviewView', () => {
     await vi.waitFor(() => expect(wrapper.findAll('polygon')).toHaveLength(14 * 40))
 
     await wrapper.get('polygon[data-cell="12"]').trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="confirm-cell"]').attributes('disabled')).toBeUndefined(),
+    )
+    await wrapper.get('[data-testid="confirm-cell"]').trigger('click')
 
     await vi.waitFor(() =>
       expect(toastErrorMock).toHaveBeenCalledWith('409: conflict', { duration: 3500 }),
@@ -153,6 +162,6 @@ describe('ReviewView', () => {
     await vi.waitFor(() =>
       expect(toastErrorMock).toHaveBeenCalledWith('500: boom', { duration: 3500 }),
     )
-    expect(wrapper.text()).toContain('Harvest review')
+    expect(wrapper.text()).toContain('Confirm every cell with confidence')
   })
 })

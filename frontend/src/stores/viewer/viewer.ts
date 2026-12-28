@@ -39,13 +39,27 @@ export const useViewerStore = defineStore('viewer', () => {
     }
   }
 
+  /** One in-flight harvest promise per world; concurrent callers share it. */
+  const harvestInFlight = new Map<number, Promise<HarvestPosition[]>>()
+
   /** Cached per world; failures are not cached (old harvestFor only stored successful responses). */
   async function harvestFor(worldId: number): Promise<HarvestPosition[]> {
     const cached = harvestCache.value[worldId]
     if (cached) return cached
-    const positions = await getHarvest(worldId)
-    harvestCache.value[worldId] = positions
-    return positions
+    // The deep selection watch can redraw several times before the first response
+    // lands: concurrent callers for one world share a single fetch.
+    const inFlight = harvestInFlight.get(worldId)
+    if (inFlight) return inFlight
+    const request = getHarvest(worldId).then((positions) => {
+      harvestCache.value[worldId] = positions
+      return positions
+    })
+    harvestInFlight.set(worldId, request)
+    try {
+      return await request
+    } finally {
+      harvestInFlight.delete(worldId)
+    }
   }
 
   return {

@@ -2,7 +2,7 @@
  * Typed endpoint calls for the FastAPI studio API.
  * DTOs mirror the backend boundary schemas (`presentation/http/schemas.py`).
  */
-import { apiGet } from '../api/api'
+import { apiRequest } from '../api/api'
 
 export type GfxPair = {
   gfx_id: number
@@ -145,58 +145,58 @@ export type AssociateResult = {
 }
 
 export function getDashboard(): Promise<DashboardRow[]> {
-  return apiGet<DashboardRow[]>('/api/dashboard')
+  return apiRequest<DashboardRow[]>('/api/dashboard')
 }
 
 export function getWorlds(): Promise<WorldView[]> {
-  return apiGet<WorldView[]>('/api/viewer/worlds')
+  return apiRequest<WorldView[]>('/api/viewer/worlds')
 }
 
 export function getViewerResources(job?: string): Promise<ViewerResource[]> {
   const query = job != null ? `?job=${encodeURIComponent(job)}` : ''
-  return apiGet<ViewerResource[]>(`/api/viewer/resources${query}`)
+  return apiRequest<ViewerResource[]>(`/api/viewer/resources${query}`)
 }
 
 export function getJobs(): Promise<string[]> {
-  return apiGet<string[]>('/api/viewer/jobs')
+  return apiRequest<string[]>('/api/viewer/jobs')
 }
 
 export function getHarvest(world: number): Promise<HarvestPosition[]> {
-  return apiGet<HarvestPosition[]>(`/api/viewer/harvest/${world}`)
+  return apiRequest<HarvestPosition[]>(`/api/viewer/harvest/${world}`)
 }
 
 export function getMapAt(world: number, x: number, y: number): Promise<MapAt> {
   const query = new URLSearchParams({ world: String(world), x: String(x), y: String(y) })
-  return apiGet<MapAt>(`/api/viewer/map-at?${query}`)
+  return apiRequest<MapAt>(`/api/viewer/map-at?${query}`)
 }
 
 export function getReviewResources(): Promise<ReviewResource[]> {
-  return apiGet<ReviewResource[]>('/api/review/resources')
+  return apiRequest<ReviewResource[]>('/api/review/resources')
 }
 
 export function getReviewRegions(): Promise<Region[]> {
-  return apiGet<Region[]>('/api/review/regions')
+  return apiRequest<Region[]>('/api/review/regions')
 }
 
 export function getResourceMaps(itemId: number, region?: number): Promise<ResourceMap[]> {
   const query = region != null ? `?region=${region}` : ''
-  return apiGet<ResourceMap[]>(`/api/review/resources/${itemId}/maps${query}`)
+  return apiRequest<ResourceMap[]>(`/api/review/resources/${itemId}/maps${query}`)
 }
 
 export function getMapCells(mapId: number): Promise<MapCells> {
-  return apiGet<MapCells>(`/api/review/maps/${mapId}/cells`)
+  return apiRequest<MapCells>(`/api/review/maps/${mapId}/cells`)
 }
 
 export function getBotRun(): Promise<HarvestRunInfo> {
-  return apiGet<HarvestRunInfo>('/api/bot/runs/current')
+  return apiRequest<HarvestRunInfo>('/api/bot/runs/current')
 }
 
 export function stopBotRun(): Promise<HarvestRunInfo> {
-  return apiGet<HarvestRunInfo>('/api/bot/runs/stop', { method: 'POST' })
+  return apiRequest<HarvestRunInfo>('/api/bot/runs/stop', { method: 'POST' })
 }
 
 export function generatePath(world: number, itemIds: number[]): Promise<PathRoute> {
-  return apiGet<PathRoute>('/api/path', {
+  return apiRequest<PathRoute>('/api/path', {
     method: 'POST',
     body: JSON.stringify({ world, item_ids: itemIds }),
   })
@@ -204,7 +204,7 @@ export function generatePath(world: number, itemIds: number[]): Promise<PathRout
 
 /** Path mode of POST /api/bot/runs: the generated steps + the global resource selection. */
 export function startPathBotRun(path: PathStep[], itemIds: number[]): Promise<HarvestRunInfo> {
-  return apiGet<HarvestRunInfo>('/api/bot/runs', {
+  return apiRequest<HarvestRunInfo>('/api/bot/runs', {
     method: 'POST',
     body: JSON.stringify({ path, item_ids: itemIds }),
   })
@@ -215,7 +215,7 @@ export function associateCell(
   cellId: number,
   itemId: number,
 ): Promise<AssociateResult> {
-  return apiGet<AssociateResult>(`/api/review/maps/${mapId}/cells/${cellId}/associate`, {
+  return apiRequest<AssociateResult>(`/api/review/maps/${mapId}/cells/${cellId}/associate`, {
     method: 'POST',
     body: JSON.stringify({ item_id: itemId }),
   })

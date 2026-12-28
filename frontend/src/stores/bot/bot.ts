@@ -13,7 +13,6 @@ import {
   type ViewerResource,
   type WorldView,
 } from '@/services/studio/studio'
-import { errMessage, toastError } from '@/lib/toast'
 
 /** Poll the current run this often while a run is active (spec D3). */
 export const BOT_POLL_MS = 2000
@@ -33,6 +32,8 @@ export const useBotStore = defineStore('bot', () => {
   const world = ref<number | null>(null)
   /** The generated route steps; null until generated, cleared whenever the inputs that shaped it change. */
   const path = ref<PathStep[] | null>(null)
+  /** Last failed run poll (raw error); the mounted view toasts it and clears it. */
+  const pollError = ref<unknown>(null)
 
   let timer: ReturnType<typeof setInterval> | null = null
   // The store outlives the view: a poll/start resolving after unmount must not
@@ -50,9 +51,9 @@ export const useBotStore = defineStore('bot', () => {
     try {
       await loadRun()
     } catch (error) {
-      // The server went away mid-run: stop the failing loop and surface it once.
+      // The server went away mid-run: stop the failing loop and report it to the view.
       stopPolling()
-      toastError(errMessage(error))
+      pollError.value = error
     }
   }
 
@@ -72,7 +73,13 @@ export const useBotStore = defineStore('bot', () => {
     else stopPolling()
   }
 
-  /** Fetch the harvesting jobs (Alchimiste, Bûcheron, …) of the job select. */
+  /**
+   * Fetch the harvesting jobs (Alchimiste, Bûcheron, …) of the job select.
+   *
+   * shortcut: BotView refetches jobs + worlds on every mount instead of reusing the loaded
+   * store value (reactivity-005); both GETs are small and idempotent — revisit if a write
+   * endpoint can change them server-side.
+   */
   async function loadJobs() {
     jobs.value = await getJobs()
   }
@@ -150,6 +157,7 @@ export const useBotStore = defineStore('bot', () => {
     worlds,
     world,
     path,
+    pollError,
     loadJobs,
     loadWorlds,
     loadResources,

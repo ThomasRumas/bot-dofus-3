@@ -14,17 +14,9 @@ import {
   type ViewerResource,
   type WorldView,
 } from '@/services/studio/studio'
-import { toast } from 'vue-sonner'
 import { BOT_POLL_MS, isRunActive, useBotStore } from './bot'
 
 vi.mock('@/services/studio/studio')
-vi.mock('vue-sonner', () => {
-  type ToastFn = (message: string, options?: { duration?: number }) => void
-  const toastFn = () => vi.fn<ToastFn>()
-  return {
-    toast: { success: toastFn(), error: toastFn(), info: toastFn(), warning: toastFn() },
-  }
-})
 
 const runMock = vi.mocked(getBotRun)
 const jobsMock = vi.mocked(getJobs)
@@ -33,7 +25,6 @@ const resourcesMock = vi.mocked(getViewerResources)
 const generateMock = vi.mocked(generatePath)
 const startMock = vi.mocked(startPathBotRun)
 const stopMock = vi.mocked(stopBotRun)
-const toastErrorMock = vi.mocked(toast.error)
 
 function runInfo(overrides: Partial<HarvestRunInfo> = {}): HarvestRunInfo {
   return {
@@ -272,14 +263,15 @@ describe('bot store', () => {
     expect(store.run?.result).toEqual({ available: 10, harvested: 8, rounds: 2 })
   })
 
-  it('stops polling and toasts when a poll fails', async () => {
-    runMock.mockResolvedValueOnce(runInfo({ state: 'running' })).mockRejectedValue(new Error('503'))
+  it('stops polling and reports the failure through pollError', async () => {
+    const failure = new Error('503')
+    runMock.mockResolvedValueOnce(runInfo({ state: 'running' })).mockRejectedValue(failure)
     const store = useBotStore()
 
     await store.loadRun()
     await vi.advanceTimersByTimeAsync(BOT_POLL_MS)
 
-    expect(toastErrorMock).toHaveBeenCalledWith('503', { duration: 3500 })
+    expect(store.pollError).toBe(failure) // the view toasts it; the store presents nothing
     const callsAfterFailure = runMock.mock.calls.length
     await vi.advanceTimersByTimeAsync(BOT_POLL_MS * 3)
     expect(runMock).toHaveBeenCalledTimes(callsAfterFailure) // no loop after the failure

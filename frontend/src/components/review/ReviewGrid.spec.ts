@@ -43,6 +43,18 @@ describe('ReviewGrid', () => {
     expect(attr(0, 'stroke-width')).toBe('1')
   })
 
+  it('highlights the selected cell with the gold fill and light stroke', () => {
+    const cells = [cell(7, { item_id: 5, verified: true })]
+    const wrapper = mount(ReviewGrid, {
+      props: { cells, selectedResource: 5, selectedCell: 7 },
+    })
+
+    expect(wrapper.get('polygon[data-cell="7"]').attributes('fill')).toBe('#f4b860')
+    expect(wrapper.get('polygon[data-cell="7"]').attributes('stroke')).toBe('#f5f7fb')
+    expect(wrapper.get('polygon[data-cell="7"]').attributes('stroke-width')).toBe('2')
+    expect(wrapper.get('polygon[data-cell="0"]').attributes('fill')).toBe('#20242b')
+  })
+
   it('emits cell-click with the polygon id', async () => {
     const wrapper = mount(ReviewGrid, { props: { cells: [], selectedResource: null } })
 

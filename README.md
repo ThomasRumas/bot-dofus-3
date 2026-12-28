@@ -47,8 +47,10 @@ wiring to `bootstrap.py`. The bot itself is driven only through the API it serve
 ## Requirements
 
 - **Python 3.14** (managed through [uv](https://docs.astral.sh/uv/)).
+- **NodeJS 24** for the frontend part
 - **uv** to install dependencies and run the project.
 - **Tesseract OCR** installed on your system (needed once vision is wired in):
+  - Windows: `winget install --id tesseract-ocr.tesseract -e`
   - macOS: `brew install tesseract`
   - Debian/Ubuntu: `sudo apt install tesseract-ocr`
 - **macOS accessibility permission.** `pyautogui` must be allowed to send keyboard/mouse

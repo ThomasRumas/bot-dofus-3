@@ -147,6 +147,41 @@ describe('review store', () => {
     expect(store.cells).toBeNull()
   })
 
+  it('drops a maps list that resolves after the resource changed mid-flight', async () => {
+    let resolveLate: (maps: ResourceMap[]) => void = () => {}
+    mapsMock.mockImplementationOnce(
+      () => new Promise<ResourceMap[]>((resolve) => (resolveLate = resolve)),
+    )
+    const store = useReviewStore()
+    store.selectResource(5)
+    const late = store.loadMaps() // in flight for resource 5
+
+    store.selectResource(6)
+    await store.loadMaps() // resource 6's list lands first
+    expect(store.maps).toEqual([resourceMap(9)])
+
+    resolveLate([resourceMap(7)]) // the late resource-5 response arrives after
+    await late
+
+    expect(store.maps).toEqual([resourceMap(9)]) // the stale list was dropped
+  })
+
+  it('drops cells that resolve after the map changed mid-flight', async () => {
+    let resolveLate: (cells: MapCells) => void = () => {}
+    cellsMock.mockImplementationOnce(
+      () => new Promise<MapCells>((resolve) => (resolveLate = resolve)),
+    )
+    const store = useReviewStore()
+    store.selectMap(9)
+    const late = store.loadCells() // in flight for map 9
+
+    store.selectMap(11)
+    resolveLate(mapCells) // the late map-9 response arrives after the switch
+    await late
+
+    expect(store.cells).toBeNull() // the stale cells were dropped, nothing drawn
+  })
+
   it('posts the association through the service', async () => {
     const store = useReviewStore()
 
