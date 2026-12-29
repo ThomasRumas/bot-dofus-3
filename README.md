@@ -101,6 +101,12 @@ sees only what is visible on screen and must behave like a user at the desktop.
 - Tesseract OCR with French language data
 - Docker for the offline data job
 - macOS Accessibility permission for the terminal or Python process
+- Map-movement shortcuts added in the Dofus game client: the bot changes maps by
+  pressing hotkeys (`Alt` + arrow keys by default), so the client must have a
+  shortcut bound for moving up, down, left, and right. Example — the movement
+  shortcuts in the client's options:
+
+  ![Dofus client movement shortcuts](docs/screenshots/shortcuts.png)
 
 ### Build the harvest database
 
