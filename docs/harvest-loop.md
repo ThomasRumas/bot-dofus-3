@@ -1,6 +1,6 @@
 # Harvest loop: discovery pass with per-session memory
 
-**Scope:** what one `HarvestRunner.run()` does on a map. **Reader:** developers changing the harvest loop. **Last verified:** 2026-12-28.
+**Scope:** what one `HarvestRunner.run()` does on a map. **Reader:** developers changing the harvest loop. **Last verified:** 2026-12-29.
 
 The harvest loop makes **one discovery-and-harvest pass over every interactive cell the database lists for the map** — no screen scanning, no wandering. Each cell is visited at most once per session; the OCR reading of every cell is written back to the database, so the loop self-corrects weak mappings and learns resources the database never mapped.
 
@@ -12,7 +12,7 @@ The harvest loop makes **one discovery-and-harvest pass over every interactive c
 
 ## Behaviour (`backend/src/bot_dofus_3/application/harvest.py`)
 
-- **Target cells** come from the DB, not the screen: `ResourceDatabase.get_map_resources(map_x, map_y, world_map)` returns the map's interactive cells (`cell_id`, `map_id`, `gfx_id`), grouped per cell. The isometric grid mapper (`domain/grid.py`) turns each `cell_id` into a window pixel — resolution-independent.
+- **Target cells** come from the DB, not the screen: `ResourceDatabase.get_map_resources(map_x, map_y, world_map)` returns the map's interactive cells (`cell_id`, `map_id`, `gfx_id`), grouped per cell. The isometric grid mapper (`domain/grid.py`) turns each `cell_id` into a window pixel — resolution-independent (full math: [grid ↔ pixel mapping](grid-pixel-mapping.md)).
 - **Classification names**: the normalised FR/EN names of the resources the map holds (`get_resource_summary`) — the harvest signal.
 - Per cell, in order:
   1. **cooperative stop check** — a requested stop ends the run at this checkpoint;

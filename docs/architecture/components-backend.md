@@ -1,6 +1,6 @@
 # bot-dofus-3 — Components of the studio container (C4 level 3)
 
-**Scope:** the internal breakdown of the backend (`backend/src/bot_dofus_3/`), the container described in [containers](containers.md). **Reader:** developers of the backend. **Last verified:** 2026-12-28.
+**Scope:** the internal breakdown of the backend (`backend/src/bot_dofus_3/`), the container described in [containers](containers.md). **Reader:** developers of the backend. **Last verified:** 2026-12-29.
 
 The backend is a layered modular monolith with a single composition root. The dependency rule: **presentation → application → domain**; the application layer defines **ports** (protocols), the infrastructure layer **implements** them, and `bootstrap.py` is the only module that knows the concrete adapters.
 
@@ -72,7 +72,7 @@ Solid arrows are direct dependencies; dashed arrows are wiring/implementation. `
 | `StudioConfig` | Settings: DB path, dofus-maps JSON paths, built frontend path — all CLI-overridable. |
 | `build_studio_app` | Sets the DB schema up once (`ensure_schema`, `ensure_manual_schema`), instantiates `SqliteStudioStore` + `DofusMapsLoader` + `HarvestRunController`, builds the FastAPI app. |
 | `serve_studio` | `python -m bot_dofus_3.studio`: parses CLI args, runs uvicorn on localhost. |
-| `build_harvest_runner` | The only place the harvest desktop wiring is assembled: focus (AppleScript) → find window → `DofusClient`, `capture_window`, `ResourceDatabase`, `DofusGridMapper`, `ocr_tooltip`; injects the cooperative stop. |
+| `build_harvest_runner` | The only place the harvest desktop wiring is assembled: platform focus (AppleScript on macOS, `SetForegroundWindow` on Windows) → find window → `DofusClient`, `capture_window`, `ResourceDatabase`, `DofusGridMapper`, `ocr_tooltip`; injects the cooperative stop. |
 | `build_path_runner` | Same for path runs: `PathRunner` with a move client + a per-map harvest factory. |
 
 ### `presentation/http`
@@ -118,8 +118,8 @@ Solid arrows are direct dependencies; dashed arrows are wiring/implementation. `
 | `client.py` | `DofusClient`: all `pyautogui` IO — click (mouseDown, ~50 ms hold, mouseUp), hover, movement hotkeys, key down/up. |
 | `capture.py` | `capture_window`: screenshots the Dofus window client area → PIL RGB, window-relative origin. |
 | `ocr.py` | Tooltip isolation: connected dark regions holding white text (closest to the hover point), invert + NEAREST 4× upscale, then `pytesseract`. |
-| `window.py` | Dofus window discovery via `pygetwindow` (title matching, geometry). |
-| `focus.py` | Platform focus service: AppleScript `activate` on macOS; Windows planned (`NotImplementedError`). |
+| `window.py` | Dofus window discovery via `pygetwindow`: shared title selection; geometry branches per platform (macOS `getWindowGeometry`, Windows `getWindowsWithTitle` — the win32 backend has no `getWindowGeometry`). |
+| `focus.py` | Platform focus service: AppleScript `activate` on macOS; `Win32FocusService` (pygetwindow `SetForegroundWindow`, same title rules as discovery) on Windows. |
 | `logger.py` | Timestamped log lines to stdout or a file. |
 | `map_resources.py` | `ResourceDatabase`: the bot's queries into the harvested DB — map interactives, resource summaries, `cell_overrides` writes, mapping lookups. |
 | `studio_store.py` | `SqliteStudioStore`: the studio's surface — review queries, manual decisions, rebuild + re-score. |

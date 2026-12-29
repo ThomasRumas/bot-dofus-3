@@ -86,7 +86,7 @@ sees only what is visible on screen and must behave like a user at the desktop.
 - The character must already be on the first map of a generated route.
 - Map transitions replay generated directions without verifying arrival.
 - OCR depends on the tooltip being visible, legible, and correctly localized.
-- The current window-focus implementation targets macOS.
+- Windows focus relies on `SetForegroundWindow`, which the OS can refuse when another app holds the foreground — the run ends in `error` instead of typing into the wrong window.
 - Combat detection exists as an extension point but is not currently wired to
   pause runs.
 - The map viewer streams terrain tiles and therefore needs network access.

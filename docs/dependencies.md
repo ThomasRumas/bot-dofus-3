@@ -1,6 +1,6 @@
 # Dependencies
 
-**Scope:** everything the project needs — system tools, backend and frontend libraries, external data sources — and what each is used for. **Reader:** anyone setting up the project or changing a dependency. **Last verified:** 2026-12-28.
+**Scope:** everything the project needs — system tools, backend and frontend libraries, external data sources — and what each is used for. **Reader:** anyone setting up the project or changing a dependency. **Last verified:** 2026-12-29.
 
 At runtime the system talks to almost nothing outside the machine: no database server, no queue, no cloud. The only external touchpoints are the OS desktop (the Dofus client, Tesseract) and — offline, in the data job — the Dofus client install and dofus-maps.com.
 
@@ -13,7 +13,7 @@ At runtime the system talks to almost nothing outside the machine: no database s
 | Node.js | `^22.18.0 \|\| >=24.12.0` (`frontend/package.json` engines; README says 24) | Frontend build (`npm run build` → `frontend/dist`) and dev server |
 | Tesseract OCR | system binary + `fra` traineddata (`brew install tesseract` / `winget` / `apt`) | Tooltip OCR — invoked per hover by `pytesseract` with `--psm 6 --oem 1`, language `fra` (`HarvestConfig.language`) |
 | macOS Accessibility permission | System Settings → Privacy & Security | `pyautogui` may only send keyboard/mouse events once granted |
-| osascript (macOS) | part of the OS | Window focus: `tell application "Dofus" to activate` (`infrastructure/focus.py`); Windows focus is planned, not implemented |
+| osascript (macOS) | part of the OS | Window focus: `tell application "Dofus" to activate` (`infrastructure/focus.py`). Windows focus uses pygetwindow's win32 backend (`SetForegroundWindow`) instead — no extra system tool. |
 | Docker | any recent | The offline data job (`docker/run-data-job.sh`); the image bundles the .NET `map-extractor` |
 
 ## Backend runtime dependencies (`backend/pyproject.toml`)
@@ -23,7 +23,8 @@ At runtime the system talks to almost nothing outside the machine: no database s
 | `fastapi` | `>=0.168.3` | The studio's HTTP layer: routers, `Annotated` dependency injection, exception handlers, pydantic boundary schemas |
 | `uvicorn[standard]` | `>=0.58.0` | ASGI server (`bootstrap.serve_studio`, localhost:8000) |
 | `pyautogui` | `>=0.9.54` | All desktop IO: click (mouseDown/hold/mouseUp), hover, movement hotkeys, window screenshots (`infrastructure/client.py`, `capture.py`) |
-| `pygetwindow` | `>=0.0.9` | Dofus window discovery and geometry (`infrastructure/window.py`; uses only `getAllTitles` + `getWindowGeometry` on macOS) |
+| `pygetwindow` | `>=0.0.9` | Dofus window discovery (`infrastructure/window.py`). The two backends differ: macOS (Quartz) exposes `getAllTitles` + `getWindowGeometry`; Windows (ctypes/user32) exposes `getAllTitles` + `getWindowsWithTitle` but **no** `getWindowGeometry` — `window.py` branches on the platform. Declares no dependencies of its own. |
+| `pyobjc-framework-quartz` | `>=12; sys_platform == "darwin"` | The Quartz `CGWindowListCopyWindowInfo` backend pygetwindow uses on macOS — pygetwindow imports it but declares nothing, so we declare it |
 | `pytesseract` | `>=0.3.13` | OCR bindings to the Tesseract binary (`infrastructure/ocr.py`) |
 | `numpy` | `>=2.5.5` | Pixel arrays for tooltip-box isolation and combat detection |
 | `scipy` | `>=1.18.1` | Connected-component labelling (`ndimage.label`) — finds the dark tooltip box in a frame |

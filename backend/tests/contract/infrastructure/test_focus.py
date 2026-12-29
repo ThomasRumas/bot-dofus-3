@@ -18,6 +18,7 @@ from bot_dofus_3.infrastructure import focus as focus_module
 from bot_dofus_3.infrastructure.focus import (
     AppleScriptFocusService,
     FocusService,
+    Win32FocusService,
     get_focus_service,
 )
 
@@ -69,11 +70,10 @@ def test_get_focus_service_darwin_returns_apple_script():
         pytest.skip(f"not on darwin (sys.platform={sys.platform!r})")
 
 
-def test_get_focus_service_win32_raises_not_implemented(monkeypatch):
-    # AC-5: win32 is a planned extension point -> NotImplementedError.
+def test_get_focus_service_win32_returns_win32_service(monkeypatch):
+    # AC-5: win32 -> Win32FocusService (pygetwindow SetForegroundWindow backend).
     monkeypatch.setattr(sys, "platform", "win32")
-    with pytest.raises(NotImplementedError):
-        get_focus_service()
+    assert isinstance(get_focus_service(), Win32FocusService)
 
 
 def test_get_focus_service_unsupported_raises_os_error(monkeypatch):

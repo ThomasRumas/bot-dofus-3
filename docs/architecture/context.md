@@ -1,6 +1,6 @@
 # bot-dofus-3 — System context (C4 level 1)
 
-**Scope:** the whole system and everything outside it that it talks to. Internal structure is out of scope — see [containers](containers.md) and [backend components](components-backend.md). **Reader:** everyone (onboarding, review). **Last verified:** 2026-12-28.
+**Scope:** the whole system and everything outside it that it talks to. Internal structure is out of scope — see [containers](containers.md) and [backend components](components-backend.md). **Reader:** everyone (onboarding, review). **Last verified:** 2026-12-29.
 
 `bot-dofus-3` automates harvesting on Dofus 3 using only **computer vision and desktop automation**: it drives the game the way a human would — screen capture, mouse, keyboard — without hooking into the client or using any game private API. The operator runs the studio locally, positions their character on the target map, and drives harvest runs from the browser.
 
@@ -38,7 +38,7 @@ flowchart TB
 ## Interactions
 
 - **Operator → Studio**: HTTP on localhost only (`127.0.0.1:8000`), synchronous. No remote access, no authentication.
-- **Studio ↔ Dofus client**: the only channel is the OS desktop — screenshots of the window region (reading) and `pyautogui` mouse/keyboard events (writing), plus AppleScript window focus on macOS. Synchronous; **one run at a time** (one physical client).
+- **Studio ↔ Dofus client**: the only channel is the OS desktop — screenshots of the window region (reading) and `pyautogui` mouse/keyboard events (writing), plus window focus (AppleScript on macOS, `SetForegroundWindow` on Windows). Synchronous; **one run at a time** (one physical client).
 - **Studio → Tesseract**: one subprocess call per tooltip crop, synchronous.
 - **Studio ↔ install / dofus-maps.com**: only the **offline Docker data job** (`docker/run-data-job.sh`) touches them; the running studio never contacts either. Batch, not interactive.
 

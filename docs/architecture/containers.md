@@ -1,6 +1,6 @@
 # bot-dofus-3 — Containers (C4 level 2)
 
-**Scope:** the runnable units and data stores of the system and how they communicate. The backend's internal layering is out of scope — see [components-backend](components-backend.md). **Reader:** developers, leads. **Last verified:** 2026-12-28.
+**Scope:** the runnable units and data stores of the system and how they communicate. The backend's internal layering is out of scope — see [components-backend](components-backend.md). **Reader:** developers, leads. **Last verified:** 2026-12-29.
 
 Everything runs on the operator's machine. The studio is a **single FastAPI process** that serves both the REST API and the built Vue SPA; harvest runs execute in a background worker thread of that process and drive the Dofus client through the OS. The SQLite database and the dofus-maps JSON cache are the system's two stores; both are produced offline by the Docker data job.
 
@@ -25,7 +25,7 @@ flowchart LR
     spa -->|"JSON /api/*, same origin"| api
     api -->|"SQL, SQLAlchemy"| sqlite
     api -->|"file reads"| cache
-    api -->|"pyautogui input + screenshots,<br/>AppleScript focus"| dofus
+    api -->|"pyautogui input + screenshots,<br/>platform window focus"| dofus
     api -->|"subprocess, per tooltip"| tess
     job -->|"reads Unity bundles,<br/>.NET extractor"| install
     job -->|"HTTPS fetch"| dm

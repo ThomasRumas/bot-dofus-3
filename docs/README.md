@@ -31,3 +31,4 @@ Index of `bot-dofus-3` technical documentation. One line per document, grouped b
 | Document | Answers |
 | --- | --- |
 | [dependencies](dependencies.md) | Full dependency inventory: system tools (Python, uv, Node, Tesseract, macOS accessibility, Docker), backend and frontend libraries with what each is used for, external data sources, internal seams. |
+| [grid-pixel-mapping](grid-pixel-mapping.md) | How a Dofus map cell (`cell_id` 0..559) becomes a window pixel and back: the staggered isometric grid, the viewport fit to the native 1270×876, both formulas with a worked example, the window → screen chain, the frontend mirror, and the limits. |

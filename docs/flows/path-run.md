@@ -23,13 +23,13 @@ sequenceDiagram
     A->>R: generate_route(store, maps, world, item_ids)
     R->>M: harvest(world) — positions of the selected resources
     R->>S: world_maps(world), scroll_actions()
-    Note over R: positions → maps (lowest id at duplicates)<br/>targets grouped by connected component<br/>≤30 steps in one component: cover all;<br/>else best component's ≤30 highest-value maps<br/>median start · nearest neighbour · 2-opt · walk
+    Note over R: positions → maps (lowest id at duplicates)<br/>targets grouped by connected component<br/>≤30 steps in one component: cover all,<br/>else best component's ≤30 highest-value maps<br/>median start · nearest neighbour · 2-opt · walk
     alt no selected resource has a position
         A-->>V: 422 NoHarvestPositions
     else
         A-->>V: 200 PathRoute {maps: [PathStep…], step_count, map_count, resource_count}
     end
-    Note over V: preview tiles; Start unlocks
+    Note over V: preview tiles — Start unlocks
 ```
 
 ### Steps
