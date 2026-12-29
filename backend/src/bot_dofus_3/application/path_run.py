@@ -40,9 +40,9 @@ class PathRunStep:
 
     ``direction`` is ``None`` on the last step only (the 015 route convention);
     the runner replays exactly this cardinal direction (blind replay). The
-    per-map resource selection is the launch's global ``item_ids``: the harvest
-    runner's discovery pass harvests the cells whose discovered resource is
-    selected (see :class:`PathRunner`).
+    per-map ``item_ids`` come from Dofus Maps; None means unknown (hand-crafted
+    steps), while an empty list explicitly marks a transition without a selected
+    resource. The launch's global selection controls which resources are harvested.
     """
 
     map_id: int
@@ -53,6 +53,8 @@ class PathRunStep:
     #: lookups when several worlds share the step's coordinates (the 019
     #: discovery pass). None falls back to the unfiltered lookup.
     world_map: int | None = None
+    #: Selected resources known by Dofus Maps on this map; None means unknown.
+    item_ids: list[int] | None = None
 
 
 @dataclass(frozen=True)
@@ -115,15 +117,16 @@ class PathRunner:
     def run(self) -> dict[str, int]:
         """One autonomous pass over the path; aggregate ``{available, harvested, rounds}``.
 
-        Runs the harvest runner's discovery pass on each map (scanning the map's
-        interactive cells, recording what they hold and harvesting the selected
-        resources), then moves toward the next map with one cardinal hotkey + a
-        random delay. A stop request ends the pass at its next checkpoint with
-        the partial totals.
+        Runs the harvest runner's discovery pass on maps known to hold a selected
+        resource. With a global selection, a step whose per-step ``item_ids`` has
+        no intersection is a transition: it is not scanned and the runner moves
+        directly to the next map. Movement uses one cardinal hotkey + a random
+        delay. A stop request ends the pass at its next checkpoint with partial totals.
         """
         config = self._config
         # The harvest factory takes a non-optional stop callable; None never stops.
         stop = self._should_stop if self._should_stop is not None else (lambda: False)
+        selected = set(config.item_ids) if config.item_ids is not None else None
         available = harvested = rounds = 0
         steps = config.steps
         for index, step in enumerate(steps):
@@ -132,22 +135,29 @@ class PathRunner:
                 break
             if self._on_progress is not None:
                 self._on_progress(index, step)
-            self._log(f"Harvest map ({step.pos_x},{step.pos_y}) [{index + 1}/{len(steps)}]")
-            result = self._harvest_factory(
-                HarvestConfig(
-                    map_x=step.pos_x,
-                    map_y=step.pos_y,
-                    db_path=config.db_path,
-                    item_ids=config.item_ids,
-                    world_map=step.world_map,
-                ),
-                stop,
-            ).run()
-            available += result["available"]
-            harvested += result["harvested"]
-            rounds += result["rounds"]
+            if (
+                selected is not None
+                and step.item_ids is not None
+                and not selected.intersection(step.item_ids)
+            ):
+                self._log(f"Transition map ({step.pos_x},{step.pos_y}); skipping harvest")
+            else:
+                self._log(f"Harvest map ({step.pos_x},{step.pos_y}) [{index + 1}/{len(steps)}]")
+                result = self._harvest_factory(
+                    HarvestConfig(
+                        map_x=step.pos_x,
+                        map_y=step.pos_y,
+                        db_path=config.db_path,
+                        item_ids=config.item_ids,
+                        world_map=step.world_map,
+                    ),
+                    stop,
+                ).run()
+                available += result["available"]
+                harvested += result["harvested"]
+                rounds += result["rounds"]
             if index == len(steps) - 1:
-                self._log("Path complete; last map harvested")
+                self._log("Path complete")
                 break
             if self._stop_requested():
                 self._log("Stop requested; no further moves")

@@ -293,8 +293,9 @@ class PathRunStartRequest(BaseModel):
 
         ``world_map`` narrows each map's harvest database lookups to the step's
         world (the 019 discovery pass: shared coordinates exist in several
-        worlds); the per-step ``item_ids`` stay on the wire only (the 015
-        mirror + preview) — the runner harvests the launch's global selection.
+        worlds). The per-step ``item_ids`` tell the runner whether Dofus Maps
+        knows a selected resource on the map; an empty list marks a transition.
+        The launch's global selection still controls which resources are harvested.
         """
         return [
             PathRunStep(
@@ -303,6 +304,7 @@ class PathRunStartRequest(BaseModel):
                 pos_x=step.pos_x,
                 pos_y=step.pos_y,
                 direction=Direction(step.direction) if step.direction is not None else None,
+                item_ids=step.item_ids,
             )
             for step in self.path
         ]

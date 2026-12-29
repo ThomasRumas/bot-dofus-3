@@ -98,10 +98,19 @@ class FakeHarvestFactory:
 
 
 def _step(
-    map_id: int, pos: tuple[int, int], direction: Direction | None, world_map: int | None = None
+    map_id: int,
+    pos: tuple[int, int],
+    direction: Direction | None,
+    world_map: int | None = None,
+    item_ids: list[int] | None = None,
 ) -> PathRunStep:
     return PathRunStep(
-        map_id=map_id, pos_x=pos[0], pos_y=pos[1], direction=direction, world_map=world_map
+        map_id=map_id,
+        pos_x=pos[0],
+        pos_y=pos[1],
+        direction=direction,
+        world_map=world_map,
+        item_ids=item_ids,
     )
 
 
@@ -162,6 +171,33 @@ def test_per_map_harvest_reuses_intersection_and_aggregates() -> None:
     assert [(c.map_x, c.map_y) for c in factory.configs] == [(6, -29), (6, -28), (5, -28)]
     assert all(c.db_path == "fake" for c in factory.configs)
     assert all(c.item_ids == [289, 400] for c in factory.configs)
+
+
+def test_transition_without_selected_resource_skips_harvest() -> None:
+    steps = [
+        _step(10, (0, 0), Direction.EAST, item_ids=[500]),
+        _step(11, (1, 0), Direction.SOUTH, item_ids=[]),
+        _step(12, (1, 1), None, item_ids=[500]),
+    ]
+    factory = FakeHarvestFactory(
+        results={
+            (0, 0): {"available": 1, "harvested": 1, "rounds": 1},
+            (1, 1): {"available": 2, "harvested": 2, "rounds": 2},
+        }
+    )
+    client = FakeMoveClient()
+    runner = _runner(
+        steps,
+        client,
+        factory,
+        config=PathRunConfig(steps=steps, db_path="fake", item_ids=[500]),
+    )
+
+    result = runner.run()
+
+    assert result == {"available": 3, "harvested": 3, "rounds": 3}
+    assert [(c.map_x, c.map_y) for c in factory.configs] == [(0, 0), (1, 1)]
+    assert client.moves == [Direction.EAST, Direction.SOUTH]
 
 
 def test_world_map_threads_to_each_maps_harvest_config() -> None:
@@ -391,6 +427,7 @@ def test_valid_path_request_round_trips(steps: list[dict[str, Any]]) -> None:
         assert step.pos_x == wire["pos_x"]
         assert step.pos_y == wire["pos_y"]
         assert step.direction == wire["direction"]
+        assert step.item_ids == wire["item_ids"]
 
 
 def test_empty_path_is_rejected() -> None:
